@@ -8,7 +8,7 @@ export const catalogRepository = Object.freeze({
   owner: "catalog",
   sessionScoped: false,
   async listPrograms() {
-    const db = await getDbClient();
+    const db = await getDbClient({ role: "service" });
     if (!db.ok) return db;
     const result = await db.data
       .from("programs")
@@ -19,7 +19,7 @@ export const catalogRepository = Object.freeze({
   },
 
   async listAcademicTerms(programId) {
-    const db = await getDbClient();
+    const db = await getDbClient({ role: "service" });
     if (!db.ok) return db;
     const result = await db.data
       .from("academic_terms")
@@ -30,7 +30,7 @@ export const catalogRepository = Object.freeze({
   },
 
   async listSubjectsByTerm(programId, semesterNo) {
-    const db = await getDbClient();
+    const db = await getDbClient({ role: "service" });
     if (!db.ok) return db;
     if (!isSupportedSemester(semesterNo)) return fail("INVALID_INPUT", "Unsupported semester.");
     const term = await db.data
@@ -51,7 +51,7 @@ export const catalogRepository = Object.freeze({
   },
 
   async getSyllabusVersion(subjectId, options = {}) {
-    const db = await getDbClient();
+    const db = await getDbClient({ role: "service" });
     if (!db.ok) return db;
     let query = db.data
       .from("syllabus_versions")
@@ -64,7 +64,7 @@ export const catalogRepository = Object.freeze({
   },
 
   async listCanonicalTopics(subjectId, syllabusVersionId = null) {
-    const db = await getDbClient();
+    const db = await getDbClient({ role: "service" });
     if (!db.ok) return db;
     let versionId = syllabusVersionId;
     if (!versionId) {
