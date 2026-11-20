@@ -42,8 +42,23 @@ export async function putPersonalNoteObject(input = {}) {
   }
   const client = await getSupabaseServiceClient();
   if (!client.ok) return client;
-  // Live upload wiring added when storage bucket/credentials are provisioned.
-  return fail("STORAGE_NOT_IMPLEMENTED", "Personal note upload is scaffolded but not yet wired to a provisioned bucket.");
+
+  // Provisioned-bucket upload path (DB/storage creds required). Content may be Buffer/Uint8Array/Blob/File.
+  const content = input.content;
+  if (!content) {
+    return fail("STORAGE_NOT_IMPLEMENTED", "Storage upload wiring requires file content and a provisioned private bucket.");
+  }
+  try {
+    const bucket = getServerEnv().storage.notesBucket;
+    const { data, error } = await client.data.storage.from(bucket).upload(input.storagePath, content, {
+      contentType: input.contentType || input.mimeType || "application/octet-stream",
+      upsert: false,
+    });
+    if (error) return fail(error.name || "STORAGE_ERROR", error.message || "Failed to upload personal note object.", error);
+    return { ok: true, data };
+  } catch (err) {
+    return fail("STORAGE_NOT_IMPLEMENTED", "Personal note upload could not be completed in this environment.", { message: err?.message });
+  }
 }
 
 export async function getPersonalNoteObject(input = {}) {
