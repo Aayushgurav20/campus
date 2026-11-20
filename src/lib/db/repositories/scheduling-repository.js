@@ -153,6 +153,21 @@ export const schedulingRepository = Object.freeze({
       .order("scheduled_date", { ascending: true });
     return fromSupabase(result);
   },
+
+  async getLatestScheduleVersion(sessionId, examPlanId) {
+    const scope = assertPlanScope(sessionId, examPlanId);
+    if (!scope.ok) return scope;
+    const db = await getDbClient({ role: "service" });
+    if (!db.ok) return db;
+    const result = await db.data
+      .from("schedule_versions")
+      .select("*")
+      .eq("exam_plan_id", examPlanId)
+      .order("version_no", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return fromSupabase(result, { single: true, allowEmpty: true });
+  },
 });
 
 export function getSchedulingRepositoryStatus() {

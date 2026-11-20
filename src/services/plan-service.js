@@ -1,6 +1,7 @@
 import { fail } from "../lib/contracts/result.js";
 import { schedulingRepository } from "../lib/db/repositories/scheduling-repository.js";
 import { progressRepository } from "../lib/db/repositories/progress-repository.js";
+import { computeAndPersistReadiness } from "./plan-orchestration-service.js";
 import { isNonEmptyString, isPositiveNumber, isValidDateString } from "../validation/common.js";
 
 export async function listExamPlans(sessionId) {
@@ -45,9 +46,30 @@ export async function recordTaskEvent(sessionId, examPlanId, input = {}) {
     effective_at: input.effectiveAt || input.effective_at,
     metadata: input.metadata || null,
   };
-  return progressRepository.appendTaskEvent(sessionId, examPlanId, payload);
+  const appended = await progressRepository.appendTaskEvent(sessionId, examPlanId, payload);
+  if (!appended.ok) return appended;
+  // Best-effort readiness refresh (deterministic); failure must not block event recording.
+  const readiness = await computeAndPersistReadiness(sessionId, examPlanId).catch(() => null);
+  return {
+    ok: true,
+    data: {
+      event: appended.data,
+      readiness: readiness?.ok ? readiness.data.readiness : null,
+    },
+  };
 }
 
 export async function getLatestReadiness(sessionId, examPlanId) {
-  return progressRepository.getLatestReadinessSnapshot(sessionId, examPlanId);
+  const snapshot = await progressRepository.getLatestReadinessSnapshot(sessionId, examPlanId);
+  if (!snapshot.ok) return snapshot;
+  if (snapshot.data) {
+    return { ok: true, data: { snapshot: snapshot.data, source: "snapshot" } };
+  }
+  // Compute on-the-fly when no snapshot exists (DB may be configured but no snapshot yet).
+  const computed = await computeAndPersistReadiness(sessionId, examPlanId);
+  if (!computed.ok) {
+    // Preserve "not found/no snapshot" feel only when plan/context missing? return compute error for visibility.
+    return computed;
+  }
+  return { ok: true, data: { readiness: computed.data.readiness, snapshot: computed.data.snapshot, source: "computed" } };
 }

@@ -105,6 +105,30 @@ export const analysisRepository = Object.freeze({
       .single();
     return fromSupabase(result, { single: true });
   },
+
+  async getTopicPyqSignal(topicId, { windowLabel = "rolling_10y" } = {}) {
+    const db = await getDbClient({ role: "service" });
+    if (!db.ok) return db;
+    if (!topicId) return { ok: true, data: null };
+    let query = db.data.from("topic_pyq_signals").select("*").eq("syllabus_topic_id", topicId);
+    if (windowLabel) query = query.eq("window_label", windowLabel);
+    const result = await query.order("computed_at", { ascending: false }).limit(1).maybeSingle();
+    return fromSupabase(result, { single: true, allowEmpty: true });
+  },
+
+  async getLatestTopicAiInsight(topicId) {
+    const db = await getDbClient({ role: "service" });
+    if (!db.ok) return db;
+    if (!topicId) return { ok: true, data: null };
+    const result = await db.data
+      .from("topic_ai_insights")
+      .select("*")
+      .eq("syllabus_topic_id", topicId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return fromSupabase(result, { single: true, allowEmpty: true });
+  },
 });
 
 export function getAnalysisRepositoryStatus() {

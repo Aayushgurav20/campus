@@ -64,7 +64,9 @@ test("engine contracts declare boundaries and safe stubs", async () => {
   assert.equal(d.ok, true);
   assert.equal(a.ok, true);
   assert.equal((await schedulingEngineContract.generateSchedule({})).ok, false);
-  assert.equal((await progressEngineContract.computeReadiness({})).ok, false);
+  const readiness = await progressEngineContract.computeReadiness({});
+  assert.equal(readiness.ok, true);
+  assert.equal(readiness.data.available, false);
 });
 
 test("AI adapter is server-only and disabled by default", () => {
