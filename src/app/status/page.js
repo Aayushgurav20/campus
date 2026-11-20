@@ -2,6 +2,7 @@ import { getFoundationStatus } from "@/services/system-status";
 import { listCatalogPrograms } from "@/services/catalog-service";
 import { Badge, Card, Container, KeyValue, PageTitle } from "@/components/ui";
 
+export const instant = false;
 export const metadata = { title: "Status" };
 
 function boolBadge(value, { trueLabel = "Yes", falseLabel = "No", trueTone = "green", falseTone = "amber" } = {}) {
