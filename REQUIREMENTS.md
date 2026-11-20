@@ -836,6 +836,64 @@ This document defines the functional and non-functional requirements for the Cam
 - **SB-64:** Assistant failure shall not block access to deterministic plan information; the UI shall show today's tasks, priorities, progress, and readiness from stored data.
 - **SB-65:** AI usage shall respect configured token/operation budgets. Exceeding a budget shall produce an explicit unavailable/queued state rather than silent cost overruns.
 
+### 6.12 Engine boundaries and ownership
+
+- **SB-66:** The backend shall be composed of four engines with fixed ownership: **Resource Discovery**, **AI Analysis**, **Scheduling**, and **Progress**.
+- **SB-67:** Each engine shall expose a documented contract specifying its inputs, outputs, error conditions, and preconditions. Contracts shall be defined in `ARCHITECTURE.md`.
+- **SB-68:** An engine may read another engine's published outputs through a read contract, but **no engine shall write another engine's owned tables**. Shared services (validation, session/context, AI provider adapter, assistant) are not engines.
+- **SB-69:** Cross-engine data flow shall be one-directional in the primary path: Discovery → AI Analysis → Scheduling → Progress. Any feedback path (e.g., progress affecting rescheduling) must go through the owning engine's contract, not direct table writes.
+- **SB-70:** Deterministic engines (Scheduling, Progress) shall not import provider-specific AI code and must be testable without network access or live AI.
+- **SB-71:** Discovery and AI Analysis shall execute only through the approved protected CLI/script execution model; interactive Route Handlers shall not start crawls or multi-paper AI analysis.
+- **SB-72:** An engine failure shall be isolated: a failed discovery run must not corrupt existing resources; a failed analysis run must not corrupt stored analysis; a failed schedule recalculation must not corrupt progress.
+- **SB-73:** Engine run records shall capture status, timestamps, trigger, configuration/version, counts, and errors so operations are auditable.
+
+### 6.13 Resource discovery behaviour
+
+- **SB-74:** Discovery shall be driven by configured seed sections for the supported programs and semesters, and shall record the configuration/version used for each run.
+- **SB-75:** Traversal shall enforce documented limits (maximum depth, maximum pages per section, request rate) and shall terminate deterministically on cycles or repeated URLs.
+- **SB-76:** Every discovered candidate shall record: canonical source URL, source section/context as observed, observed item type, discovery run ID, and first/last seen timestamps.
+- **SB-77:** Deduplication shall use canonicalised URL and, where available, content hash. Re-running discovery shall be idempotent.
+- **SB-78:** Items that disappear from source shall be marked `inactive`, not hard-deleted, so historical references and analysis remain explainable.
+- **SB-79:** Discovery shall produce a run summary covering sections attempted, pages visited, items created/updated/unchanged/failed/skipped, and reasons for skips (including robots/terms or access restrictions).
+- **SB-80:** Discovery shall never fabricate resources, infer a subject with certainty it does not have, or invoke the LLM. Uncertain classification is explicitly deferred to the classification stage.
+- **SB-81:** Discovery shall respect robots/terms decisions, rate limits, and access controls; it shall not bypass authentication, paywalls, or CAPTCHAs.
+- **SB-82:** Absence of discovered resources shall be reported as a coverage result (attempted vs found vs skipped), never as proof that no resources exist.
+
+### 6.14 Resource classification behaviour
+
+- **SB-83:** Classification shall combine deterministic evidence (source section, URL path, filename, syllabus match) with an optional AI proposal, and shall record both.
+- **SB-84:** A classification record shall store observed values, proposed type/program/semester/subject, confidence, provenance, rule/threshold applied, model/prompt version when AI was used, and timestamp.
+- **SB-85:** AI classification output is a **proposal**. Applying it shall require either (a) a documented confidence threshold, or (b) explicit operator acceptance.
+- **SB-86:** High-confidence proposals may be auto-applied only when the documented threshold is met and no conflicting deterministic evidence exists.
+- **SB-87:** Low-confidence or conflicting proposals shall remain `pending_review` and shall be excluded from authoritative resource counts and PYQ frequency inputs until accepted.
+- **SB-88:** Program conflicts between **BSc CS** and **BSc IT** shall be detected explicitly. Shared or similar subject names shall be disambiguated using syllabus subject codes/aliases where available.
+- **SB-89:** The original source labels/category for every resource shall be preserved separately from the applied classification; reclassification shall never destroy the audit trail.
+- **SB-90:** Reclassification shall deterministically flag dependent `pyq_papers` and analyses as needing recomputation; invalidated analysis shall be marked `stale` rather than silently reused.
+- **SB-91:** Classification decisions (auto or reviewed) shall record the actor/context, previous and new values, and reason so the resource can display "found under X, classified as Y".
+
+### 6.15 Syllabus canonicalisation and topic binding
+
+- **SB-92:** The official syllabus shall be stored as **subject → unit → canonical topic**, each canonical topic having a stable identifier, display name, subject, unit, and syllabus version.
+- **SB-93:** Canonical topics shall be unique within a subject and syllabus version; duplicate detection shall use a documented normalisation rule (case/whitespace/punctuation).
+- **SB-94:** Syllabus records are read-only to students. Changes are applied by maintenance/seeding and create a new version rather than mutating existing versions.
+- **SB-95:** Topic aliases (including AI-suggested labels) shall map to a canonical topic and carry provenance. Unaccepted aliases shall not influence coverage or frequency.
+- **SB-96:** A plan shall record the syllabus version(s) its subjects were created against. Changing syllabus version shall require an explicit migration; it shall not silently rewrite plans or analyses.
+- **SB-97:** PYQ question-topic mappings shall reference canonical topic IDs directly or through an accepted alias. Free-text topics without a canonical mapping shall be flagged as unmapped, not counted as canonical coverage.
+- **SB-98:** Syllabus coverage and readiness shall use the full canonical topic set for the plan's subjects and syllabus version as the denominator. Selected coverage shall be computed separately and labelled distinctly.
+- **SB-99:** If no canonical topics exist for the plan's subjects, syllabus coverage and readiness shall report `not available` rather than zero.
+
+### 6.16 Personal notes storage behaviour
+
+- **SB-100:** Personal notes are optional, private to the uploading session, and shall never be required for browsing, planning, or analysis.
+- **SB-101:** Accepted formats are PDF, PNG, JPEG, and plain text. The maximum file size is a documented constant (proposed: **20 MB**).
+- **SB-102:** Uploads shall be validated server-side for declared MIME type, extension, and actual size before storage; executables, mismatched types, and unknown formats shall be rejected.
+- **SB-103:** Notes shall be stored in a **private** bucket/path with randomised object names; no public URL shall be issued. Access shall be mediated by the server and scoped to the owning session.
+- **SB-104:** Note metadata shall include original filename, MIME type, size, checksum, subject association (optional), and upload timestamp.
+- **SB-105:** Students shall be able to list and delete their own notes. Deletion shall remove the object and metadata (or mark deleted per retention policy) without affecting resources, plans, or progress.
+- **SB-106:** Personal note content shall be excluded from AI prompts, analysis runs, and assistant context in MVP. The UI shall state this explicitly.
+- **SB-107:** Another session shall not be able to list, read, or infer the existence of a session's notes. Cross-session access attempts shall return no data.
+- **SB-108:** Malware scanning is out of MVP scope; this limitation shall be stated in the UI and revisited before public deployment.
+
 ## 7. Validation Rules
 
 ### 7.1 Resources Module validation
@@ -872,6 +930,41 @@ This document defines the functional and non-functional requirements for the Cam
 - **VR-D3:** Deduplication rules (e.g., based on source URL/title+subject+year where available) should be applied when feasible to reduce duplicates (implementation detail, but required as a quality control consideration).
 - **VR-D4:** PYQ PDF records intended for analysis should store a content hash/file identity and readable status so duplicate processing and unreadable papers can be handled deterministically.
 
+### 7.5 Onboarding and session validation
+- **VR-ON-1:** Program must be one of `BSc CS` or `BSc IT` (or a mapped system identifier). Unknown programs must be rejected.
+- **VR-ON-2:** Semester must be one of the configured semesters for the selected program; unconfigured semesters must be rejected rather than shown as empty.
+- **VR-ON-3:** Selected subjects must belong to the selected program and semester and to an existing syllabus version.
+- **VR-ON-4:** Selected canonical topics must belong to the selected subjects and syllabus version; topics from another program/version must be rejected.
+- **VR-ON-5:** The session identifier must be server-issued and validated server-side; client-supplied arbitrary identifiers must not grant access to another session's data.
+
+### 7.6 Syllabus validation
+- **VR-SYL-1:** A syllabus record must include program, semester, subject, version identifier, source reference, and effective date.
+- **VR-SYL-2:** Every canonical topic must belong to exactly one subject and one unit and have a non-empty stable identifier and display name.
+- **VR-SYL-3:** Duplicate canonical topics within the same subject/version (after documented normalisation) must be rejected.
+- **VR-SYL-4:** Seeding a new syllabus version must not mutate existing versions. Version identifiers must be unique per subject.
+- **VR-SYL-5:** Alias mappings must reference an existing canonical topic; unresolved mappings must be rejected or quarantined.
+
+### 7.7 Discovery validation
+- **VR-DC-1:** A discovery run must reference a valid configuration (seed sections, limits) and must record the configuration version used.
+- **VR-DC-2:** Discovered URLs must be absolute, well-formed `http`/`https` URLs on permitted hosts; others must be rejected or skipped with a logged reason.
+- **VR-DC-3:** Discovered records must include the minimum metadata required for registration (source URL, observed type, source section context, run ID) before storage.
+- **VR-DC-4:** A discovery run must enforce concurrency locking so two runs of the same job cannot execute simultaneously.
+- **VR-DC-5:** Rule-violating sources (robots/terms disallow, access restriction) must be skipped and logged; the run must not retry disallowed paths.
+
+### 7.8 Resource classification validation
+- **VR-CL-1:** A classification record must include observed values, proposed values, confidence in `[0,1]` where applicable, provenance, and timestamp.
+- **VR-CL-2:** Proposed program/semester/subject must exist in the syllabus/configuration; proposals referencing unknown entities must be rejected or held for review.
+- **VR-CL-3:** Auto-apply may occur only when confidence meets the documented threshold and no conflicting deterministic evidence exists; otherwise the record must remain `pending_review`.
+- **VR-CL-4:** Review actions must record actor/context, timestamp, and previous/new values; rejection must preserve the original observed values.
+- **VR-CL-5:** Reclassification must not delete historical classifications; superseded records must be retained with a reason.
+
+### 7.9 Personal notes upload validation
+- **VR-N-1:** File extension must be one of the documented allowed set (`.pdf`, `.png`, `.jpg`, `.jpeg`, `.txt`) and must agree with the declared MIME type.
+- **VR-N-2:** Actual file size must be greater than zero and no greater than the documented maximum (proposed: 20 MB); oversized files must be rejected before storage.
+- **VR-N-3:** Empty, corrupted, or unreadable files must be rejected with a clear error and must not create metadata or storage objects.
+- **VR-N-4:** Upload requests must resolve a valid session; notes must be written under a session-scoped path.
+- **VR-N-5:** List/delete/read requests for notes must verify session ownership; requests for another session's note IDs must return no data.
+
 ## 8. Error Handling Requirements
 
 - **EH-1:** Validation errors shall return/display specific, user-understandable messages identifying the invalid field or condition.
@@ -887,6 +980,18 @@ This document defines the functional and non-functional requirements for the Cam
 - **EH-11:** Context/token overflow shall trigger bounded trimming or summarisation and one controlled retry; if still failing, the system shall return a clear error rather than silently truncating meaning.
 - **EH-12:** Missing AI configuration/credentials shall disable AI-dependent actions with an explanatory message while keeping non-AI planning functional.
 - **EH-13:** Failed schedule recalculation, re-analysis, or readiness computation shall preserve the last valid state and report the failure.
+- **EH-14:** A discovery run that is blocked by robots/terms, rate limits, or access restrictions shall stop or skip the disallowed section, record the reason, and still report partial results; it shall not fail silently or claim completeness.
+- **EH-15:** A discovery run that partially fails shall persist successful discoveries, log per-item failures, and mark the run `partial` rather than discarding all results.
+- **EH-16:** Re-running discovery after a failure shall be safe and idempotent; it shall not duplicate resources or lose previously discovered items.
+- **EH-17:** A classification proposal that conflicts with deterministic evidence shall be held for review and surfaced as a warning; it shall not be auto-applied.
+- **EH-18:** A resource whose classification is `pending_review` shall still be viewable if it was already published, but it shall be visibly marked and excluded from authoritative counts.
+- **EH-19:** Missing canonical syllabus data for a program/semester shall produce an explicit `syllabus unavailable` state for affected subjects; browsing of unrelated data and existing plans shall continue.
+- **EH-20:** Personal note upload failure (validation, storage, network) shall produce a retryable error without creating partial metadata or orphaned objects.
+- **EH-21:** A failed note deletion shall leave the note accessible and report the failure; it shall not silently remove metadata while leaving the object accessible.
+- **EH-22:** If session context is missing or expired, the system shall prompt for onboarding again without exposing or deleting another session's data.
+- **EH-23:** If a referenced syllabus version is unavailable, existing plans shall continue to display using stored plan/topic data and shall be marked as referencing an unavailable version rather than failing to load.
+- **EH-24:** Concurrent engine runs that conflict shall be rejected with a clear `already running` status; the system shall not start a second overlapping run.
+- **EH-25:** An engine contract violation (e.g., an attempt by Scheduling to write Progress-owned tables) shall be treated as a programming error, logged, and must not corrupt data.
 
 ## 9. Non-Functional Requirements
 
@@ -933,34 +1038,60 @@ This document defines the functional and non-functional requirements for the Cam
 - **NFR-26:** Unchanged PYQ papers shall not be automatically re-analysed; cached/reused analysis shall be observable and testable.
 - **NFR-27:** AI analysis must not degrade deterministic schedule generation/readiness performance at MVP scale; long-running analysis must be separated from interactive scheduling requests where practical.
 
+### 9.8 Data lifecycle, session, and storage
+
+- **NFR-28:** Session-scoped data (academic context, plans, progress, personal notes, conversations) shall be deleted or irreversibly anonymised within a documented retention period after session expiry.
+- **NFR-29:** Personal notes shall be stored only in the approved private storage scope and shall not be copied into logs, AI payloads, or analytics.
+- **NFR-30:** Syllabus versions and engine run records shall be retained to keep historical plans and analyses explainable; superseded records shall be marked, not silently deleted.
+- **NFR-31:** Discovery and analysis runs shall be resumable/idempotent such that an interrupted run does not leave the system in a partially inconsistent state that cannot be safely re-run.
+- **NFR-32:** Storage usage for personal notes shall be bounded per session by a documented quota in addition to per-file limits.
+
+### 9.9 Engine observability and testability
+
+- **NFR-33:** Each engine shall emit structured run/operation records sufficient to answer: what ran, when, with which configuration/version, what changed, and what failed.
+- **NFR-34:** Engine contracts shall be covered by automated tests using the Node.js built-in test runner; AI-dependent behaviour shall be tested with fixtures/stubs, not live provider calls.
+- **NFR-35:** Deterministic engines (Scheduling, Progress) shall have unit tests covering prioritisation, scheduling limits, rescheduling, readiness maths, and frequency counting edge cases.
+- **NFR-36:** Discovery shall be testable against recorded fixtures so traversal, dedupe, and coverage reporting can be verified without hitting a live third-party site.
+- **NFR-37:** Engine boundaries shall be enforceable and reviewable; ownership of tables and allowed cross-engine reads shall be documented and checked during code review.
+- **NFR-38:** Operator-run jobs shall provide a machine-readable summary (JSON) in addition to human-readable logs for coverage/analysis reporting.
+
 ## 10. Acceptance Criteria Summary (MVP)
 
 The MVP is considered requirements-complete for pre-development scope when the following are demonstrable:
 
-1. A user can navigate BSc CS/BSc IT resources by academic context and view subject-wise PYQs/study materials from stored data.
-2. A user can create an exam plan with subjects, exam dates, and daily study hours with proper validation.
-3. The system can analyse available readable PYQ PDFs into structured question/topic/pattern data, with AI estimates clearly distinguished from source-backed evidence and deterministic frequency counts.
-4. The system can generate a deterministic, revision-aware daily schedule using topic importance, effort/difficulty inputs, revision needs, and remaining preparation time, respecting daily hour and exam-date constraints.
-5. A user can track completed/pending items and trigger adaptive rescheduling that redistributes incomplete work across remaining days, including after exam-date or study-hour changes.
-6. The system displays an Exam Readiness Score with component context and an explicit non-prediction disclaimer.
-7. The contextual assistant can answer plan-specific exam-preparation questions using stored plan/analysis/progress context without inventing statistics or mutating data.
-8. AI failures, unreadable papers, missing configuration, rate limits, and invalid outputs degrade gracefully while deterministic planning remains usable.
-9. The system handles invalid inputs, missing data, and operational collection limitations with clear, safe behaviour.
+1. A student can complete onboarding (program + semester) without an account, and the selection persists for the session and is never visible to another session.
+2. A read-only, versioned official syllabus provides subjects → units → canonical topics, and students can select subjects and individual topics for planning.
+3. A user can navigate BSc CS/BSc IT resources by academic context and view subject-wise notes/PYQs from stored data, with classification provenance.
+4. A protected discovery run can traverse permitted E-next sections, register/dedupe notes and PYQ candidates, mark removals inactive, and report coverage and skips explicitly.
+5. AI-assisted resource classification can propose type/program/semester/subject, detect BSc CS vs BSc IT conflicts, apply high-confidence items per the documented threshold, route low-confidence items to review, and preserve original source labels.
+6. A user can optionally upload private personal notes (PDF/image/text) with strict validation; notes are session-scoped, listable/deletable, and excluded from AI.
+7. A user can create an exam plan with subjects, syllabus topics, exam dates, and daily study hours with proper validation.
+8. The system can analyse available readable PYQ PDFs into structured question/topic/pattern data, with AI estimates clearly distinguished from source-backed evidence and deterministic frequency counts.
+9. The system can generate a deterministic, revision-aware daily schedule using topic importance, effort/difficulty inputs, revision needs, and remaining preparation time, respecting daily hour and exam-date constraints.
+10. A user can track completed/pending/missed items and trigger adaptive rescheduling that redistributes incomplete work across remaining days, including after exam-date or study-hour changes, with schedule-version history.
+11. The system displays an Exam Readiness Score computed against full syllabus coverage, with component context, syllabus version, selected-vs-syllabus coverage distinction, and an explicit non-prediction disclaimer.
+12. The contextual assistant can answer plan-specific exam-preparation questions using stored plan/analysis/progress context without inventing statistics or mutating data.
+13. The four engines (Discovery, AI Analysis, Scheduling, Progress) respect documented ownership and contracts; deterministic engines run without live AI or network access.
+14. AI failures, unreadable papers, missing configuration, rate limits, invalid outputs, and storage failures degrade gracefully while deterministic planning remains usable.
+15. The system handles invalid inputs, missing data, and operational collection limitations with clear, safe behaviour.
 
 ## 11. Open Questions and Requirement Dependencies
 
-- **RQ-1 (E-next):** What is the accessible structure of E-next pages/resources, and is compliant automated collection feasible?
-- **RQ-2 (PYQ data):** Are PYQ-topic mappings/frequency indicators available in a consistent form, or must they be manually curated for MVP?
-- **RQ-3 (Planning units):** What is the standard time block/unit for scheduling (minutes vs hours, fixed blocks vs variable)?
-- **RQ-4 (Plan ownership):** How will plans be identified/persisted without authentication in a multi-device or shared-environment scenario?
-- **RQ-5 (Exam-date model):** Does each subject always have a distinct exam date in MVP, or can multiple subjects share dates/time windows (affects scheduling rules)?
-- **RQ-6 (Resource files):** Are downloadable PDFs hosted externally, stored as links only, or managed via an approved storage approach within project constraints?
-- **RQ-7 (AI provider/model):** Which LLM provider and model will be used initially, and what are the token, rate, and cost budgets?
-- **RQ-8 (PDF extraction):** Which PDF text-extraction library/approach will be approved, and how will text-based vs scanned PDFs be detected?
-- **RQ-9 (Copyright/privacy):** Is sending extracted PYQ text and plan context to an external AI provider permitted? What data minimisation/redaction is required?
-- **RQ-10 (AI quality evaluation):** What precision/recall or review thresholds are acceptable for question extraction, topic classification, and similar-question grouping?
-- **RQ-11 (Analysis ownership):** Can any student trigger AI analysis, or is analysis an authorised/maintenance action? How is cost abuse controlled?
-- **RQ-12 (Correction workflow):** Should users be able to correct/accept AI topic mappings in MVP, or is provenance/confidence display sufficient?
-- **RQ-13 (Conversation retention):** How long should assistant conversations be retained, and what privacy controls are required?
+- **RQ-1 (E-next feasibility):** What is the accessible structure of E-next pages/resources? Are relevant sections statically renderable, is compliant automated discovery feasible under robots/terms, and what rate limits/access restrictions apply?
+- **RQ-2 (Official syllabus source):** Which official Mumbai University syllabus source/version will be used for BSc CS and BSc IT, and how will unit/topic granularity be normalised across semesters and subjects?
+- **RQ-3 (Planning units):** What is the standard time block/unit for scheduling (minutes vs hours, fixed blocks vs variable)? (Default proposed: 30–120 minute blocks in minutes.)
+- **RQ-4 (Session expiry and portability):** What is the retention/expiry policy for anonymous sessions, and how should plans/notes be handled when a session expires or is cleared? Multi-device continuity remains out of scope without accounts.
+- **RQ-5 (Exam-date model):** Does each subject always have a distinct exam date in MVP, or can multiple subjects share dates and can multiple components/papers occur per subject? (MVP default: one exam date per subject; same-day subjects allowed; multiple components deferred.)
+- **RQ-6 (Resource files and hosting):** Third-party resources are link-only by default. Is mirroring any permitted? Supabase Storage is approved for **personal notes only** — what quota/retention applies and when is it provisioned?
+- **RQ-7 (AI provider/model):** Which LLM provider and model will be used initially, and what are the token, rate, latency, and cost budgets for analysis, classification, and assistant operations?
+- **RQ-8 (PDF extraction):** Which PDF text-extraction library/approach will be approved, and how reliably can text-based vs scanned PDFs be distinguished? (OCR remains out of MVP.)
+- **RQ-9 (Copyright/privacy):** Is sending extracted PYQ text and plan context to an external AI provider permitted? Is hosting/mirroring third-party PDFs permitted? What data minimisation/redaction is required?
+- **RQ-10 (AI quality evaluation):** What precision/recall or review thresholds are acceptable for question extraction, topic classification, resource classification, and similar-question grouping?
+- **RQ-11 (Analysis ownership):** Can any student trigger AI analysis, or is analysis an authorised/maintenance action? How are cost abuse and rate limits controlled?
+- **RQ-12 (Classification threshold and review):** What confidence threshold should auto-apply AI resource classification, and what is the operator review workflow for low-confidence or BSc CS/BSc IT conflicts?
+- **RQ-13 (Topic correction workflow):** Should students be able to correct/accept AI topic mappings in MVP, or is provenance/confidence display sufficient?
+- **RQ-14 (Frequency window):** Should verified topic frequency use all available analysed papers or a rolling window? (Default proposed: distinct papers within the last 10 years.)
+- **RQ-15 (Conversation and note retention):** How long should assistant conversations and personal notes be retained, and what deletion/export controls are required?
+- **RQ-16 (Readiness weights):** Are the default readiness weights (H 40%, C 30%, R 15%, T 15%) acceptable, and should users be able to understand/override them? The indicator must never be framed as a mark prediction.
 
 These questions must be tracked and resolved or explicitly deferred with documented assumptions during implementation phases.

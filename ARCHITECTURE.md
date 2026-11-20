@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-This document describes the MVP architecture for Campus, including component responsibilities, communication paths, data flows, proposed data entities, error handling, and integration boundaries. It is aligned with:
+This document describes the MVP architecture for Campus, including component responsibilities, engine contracts and ownership, communication paths, data flows, proposed data entities, error handling, and integration boundaries. It is aligned with:
 
 - `PROJECT.md` (scope and modules)
 - `REQUIREMENTS.md` (functional/non-functional requirements)
@@ -13,22 +13,24 @@ This document describes the MVP architecture for Campus, including component res
 
 ### Goals
 - Deliver a **small, maintainable MVP** for BSc CS and BSc IT (Mumbai University).
-- Support two user-facing modules: **Resources** and **Exam Preparation**, with an **AI integration layer** inside Exam Preparation.
-- Keep **business logic separate from presentation**.
+- Support two user-facing modules: **Resources** and **Exam Preparation**, backed by **four independent engines**: **Resource Discovery**, **AI Analysis**, **Scheduling**, and **Progress**.
+- Keep **business logic separate from presentation** and keep engine ownership explicit.
 - Use **deterministic, explainable logic** for prioritisation ordering, scheduling, countdowns, readiness, progress, and rescheduling.
-- Use **AI for understanding and recommendations** (PYQ extraction/classification/pattern recognition, contextual explanations) without making the planner dependent on AI.
+- Use **AI for understanding and recommendations** (PYQ extraction/classification/pattern recognition, resource classification proposals, contextual explanations) without making the planner dependent on AI.
 - Keep AI outputs **validated, provenance-tagged, and never silently treated as verified academic fact**.
-- Keep the scraper **independent of frontend components**.
+- Keep discovery and AI analysis **independent of interactive request/response flows** and executable via a protected CLI/script job.
 
 ### Constraints (from approved stack/scope)
 - Next.js (App Router), React, JavaScript (no TypeScript), Tailwind CSS, shadcn/ui, Lucide React.
-- Backend via Next.js **Route Handlers** (`app/api/.../route.js`) on Node.js runtime.
+- Backend via Next.js **Route Handlers** (`app/api/.../route.js`) on Node.js runtime for interactive requests only.
 - Cheerio for server-side HTML parsing/extraction only (not PDF parsing).
-- Supabase-managed PostgreSQL for persistence.
+- Supabase-managed PostgreSQL for persistence; Supabase Storage (private bucket) approved **only for personal notes**.
 - One configurable API-based LLM provider initially, accessed through a server-side provider-independent adapter.
 - A PDF text-extraction capability is required for PYQ analysis; the specific library requires approval.
+- Protected CLI/script execution model for discovery and AI analysis; **no queue/worker** in MVP.
 - No AI orchestration framework, custom model training, or vector database in MVP unless explicitly justified and approved.
 - No bypassing of authentication, paywalls, CAPTCHAs, or access controls on third-party sites.
+- Anonymous, server-issued session identity; no full accounts in MVP. Session-scoped data must be isolated.
 
 ## 3. High-Level Architecture Overview
 
@@ -38,179 +40,167 @@ This document describes the MVP architecture for Campus, including component res
 | --- | --- | --- | --- |
 | Frontend (React UI) | Render pages, forms, lists, schedules, progress states; collect user input; trigger API requests/actions | Browser + server-rendered React tree (RSC) | Prefer Server Components; Client Components only for interactivity |
 | Next.js App Router | Route/layout composition, page rendering, loading/error boundaries, endpoint organisation | Next.js app (server) / framework routing | Organises Resources and Exam Preparation flows |
-| API Route Handlers | HTTP boundary for frontend/backend communication; input validation; orchestration of service calls; response shaping | Next.js server (Node.js runtime) | Thin handlers; delegate logic to services |
-| Resource service | Resource query logic, filtering, categorisation, mapping to UI-facing DTOs | Server-side (Node.js) | Reads from DB; independent of scraping execution |
-| Scraper service | Orchestrates compliant resource collection workflows (fetch + parse + normalise) | Server-side/offline or controlled backend context (Node.js) | Independent of frontend; not invoked by UI components |
-| Cheerio extraction | Parse HTML and extract candidate resource/PYQ metadata fields | Server-side (Node.js) | HTML extraction only; never used as a PDF parser |
-| PDF text extraction | Extract text/page references from PYQ PDFs for analysis | Server-side (Node.js) | Library TBD/approved; unreadable papers flagged |
-| Data validation | Validate user/API inputs, scraped/collected records, and AI outputs before use/persistence | Server-side (shared validation modules) | Enforces required fields, formats, provenance, constraints |
-| Exam preparation service | Plan/topic CRUD orchestration, countdowns, progress updates, rescheduling triggers, context assembly | Server-side (Node.js) | Orchestrates AI and deterministic domain logic |
-| AI analysis service | Coordinates PDF text extraction, AI question/topic/pattern analysis, and structured analysis persistence | Server-side (Node.js) | Calls provider adapter; validates before storage |
+| API Route Handlers | HTTP boundary for frontend/backend communication; input validation; session resolution; orchestration of engine contracts; response shaping | Next.js server (Node.js runtime) | Thin handlers; **do not** run crawls or multi-paper AI analysis |
+| Session/Context service | Create/resolve anonymous session, persist onboarding (program/semester/subjects/topics) | Server-side (Node.js) | Server-issued session; scopes all session-owned data |
+| Syllabus service | Seed/read versioned syllabus (subjects → units → canonical topics, aliases) | Server-side (Node.js) / maintenance | Read-only to students; master reference for selection, mapping, coverage |
+| Resource service | Resource query logic, filtering, categorisation, provenance display, access mediation for notes | Server-side (Node.js) | Reads published outputs; does not discover or classify |
+| Resource Discovery Engine | Traverse permitted E-next sections, register candidates, dedupe, mark inactive, report coverage | Protected CLI/script job (Node.js) | **Owns discovery data**; never calls LLM; never mutates plans |
+| AI Analysis Engine | PDF text extraction, PYQ question/topic/pattern analysis, resource classification proposals, cache/validation/provenance | Protected CLI/script job (Node.js) | **Owns analysis/classification data**; calls provider adapter; never allocates schedules or marks progress |
+| Scheduling Engine | Deterministic prioritisation, study/revision allocation, recalculation, overflow reporting, schedule versioning | Server-side domain logic (Node.js) | **Owns tasks/schedule versions**; no AI calls; no progress mutation |
+| Progress Engine | Record completion/missed state, compute coverage/readiness snapshots, preserve history | Server-side domain logic (Node.js) | **Owns task events/readiness**; no scheduling generation; no AI calls |
+| Personal Notes service | Validate and store/list/delete session-private uploads | Route Handler + Supabase Storage | Private bucket only; excluded from AI in MVP |
 | AI provider adapter | Provider-independent server-side interface for LLM calls; normalises requests/responses | Server-side (Node.js) | One configurable provider initially; keys server-only |
-| AI follow-up assistant service | Builds plan-scoped context, enforces guardrails, calls AI, validates/returns grounded responses | Server-side (Node.js) | Not a generic chatbot; no direct data mutation |
-| Context builder | Assembles bounded, plan-scoped context from plans, analysis, progress, priorities, and remaining time | Server-side (Node.js) | Minimises data sent to provider; respects token limits |
-| PYQ analysis and deterministic prioritisation | Combine validated PYQ evidence, AI recommendations, effort estimates, revision needs, and remaining time into explainable priority outputs | Server-side domain logic (Node.js) | AI recommends; deterministic rule computes final priority |
-| Readiness engine | Compute deterministic readiness score/components from progress, coverage, revision, and time feasibility | Server-side domain logic (Node.js) | No AI dependency; explainable |
-| Schedule generation | Generate and redistribute daily study/revision tasks within constraints | Server-side domain logic (Node.js) | Respects daily hours, blocks, revision policy, exam dates |
-| AI provider (external) | Executes LLM inference for analysis/assistant operations | External HTTP API | Configured via server-side env; no direct browser access |
-| Supabase | Managed data platform/client integration for PostgreSQL access | Managed platform + server integration | Credentials via environment variables |
-| PostgreSQL | Persistent relational storage for catalog/resource/analysis/planning data | Supabase-managed database | Source of truth for MVP app data |
+| AI follow-up assistant service | Build plan-scoped context, enforce guardrails, call AI, validate/return grounded responses | Route Handler + server services (Node.js) | Reads engine outputs; writes only conversation/usage records |
+| Context builder | Assemble bounded, plan-scoped context from plans, analysis, priorities, progress, readiness | Server-side (Node.js) | Minimises data sent to provider; respects token limits |
+| Cheerio extraction | Parse static HTML and extract candidate resource/PYQ metadata | Discovery Engine (Node.js) | HTML only; not PDF parsing |
+| PDF text extraction | Extract text/page references from PYQ PDFs | AI Analysis Engine (Node.js) | Library TBD/approved; unreadable papers flagged |
+| Data validation | Validate user/API inputs, session scope, uploads, discovered records, and AI outputs before use/persistence | Shared server-side modules | Enforces required fields, formats, provenance, constraints |
+| Supabase | Managed Postgres + Storage integration | Managed platform + server integration | Credentials via environment variables |
+| PostgreSQL | Persistent relational storage | Supabase-managed database | Source of truth for MVP app data |
+| Supabase Storage | Private object storage for personal notes | Supabase-managed storage | Scoped to session-private notes only |
 
-### 3.2 High-level architecture diagram (Mermaid)
+### 3.2 Engine contracts and ownership matrix
+
+> **Rule:** An engine may read another engine's **published outputs** through a read contract, but **must not write another engine's owned tables**. Route Handlers orchestrate by invoking contracts. Shared services (validation, session/context, AI adapter, assistant) are not engines.
+
+| Engine | Primary contract (inputs → outputs) | Owns (writes) | Reads (published) | Must not do |
+| --- | --- | --- | --- | --- |
+| **Resource Discovery** | `(config, seeds, scope) → discovery_run + candidates + coverage summary` | `discovery_runs`, `discovery_pages`, discovered `resources`, `pyq_papers` candidates, source observations | syllabus/catalog (read-only), existing resources for dedupe | Call LLM, classify authoritatively, create plans/tasks, compute readiness |
+| **AI Analysis** | `(resource/paper ids or scope, options) → analysis_run + validated analysis + classification proposals` | `analysis_runs`, `pyq_questions`, `pyq_question_topics`, `pyq_similarity_groups`, `pyq_similarity_members`, `topic_ai_insights`, `topic_pyq_signals`, `resource_classifications`, AI usage records for its runs | discovered resources/papers, syllabus/canonical topics, prior valid analysis for cache | Allocate schedules, mark progress, compute readiness, promote estimates to verified facts without validation |
+| **Scheduling** | `(plan, topics, evidence snapshot, constraints, reference_date, trigger) → schedule_version + study_tasks + overflow` | `schedule_versions`, `study_tasks` (planned allocation/state fields as defined) | plan/subjects/topics, syllabus version, validated analysis/signals, task completion state (read) | Call AI providers, write progress events/readiness, alter verified analysis |
+| **Progress** | `(task event or recompute request) → task_event + progress state + readiness_snapshot` | `study_task_events`, task completion state (as owned), `readiness_snapshots` | schedule versions/tasks, plan/topic/syllabus context, deterministic signals | Generate/reallocate schedules, call AI, alter analysis |
+
+**Shared, non-engine services:** `session/context`, `syllabus` (maintenance write, read-only to students), `personal notes`, `validation`, `AI provider adapter`, `assistant` (writes `ai_conversations`, `ai_messages`, assistant usage records only).
+
+**Execution separation:**
+- **Interactive (Route Handlers, short):** onboarding, syllabus/topic reads, resource browsing, plan CRUD, note upload/list/delete, marking progress, triggering deterministic schedule/recompute, assistant question, reading run/status.
+- **Protected job (CLI/script, long-running):** discovery runs, AI analysis/classification runs. Jobs are idempotent, locked, and status-reporting.
+
+### 3.3 High-level architecture diagram (Mermaid)
 
 ```mermaid
 flowchart LR
     subgraph Client[Client Browser]
       UI[Frontend UI\nReact + Tailwind + shadcn/ui]
-      NOTE[UI never calls AI provider,\ndatabase, or scraper directly]
+      NOTE[UI never calls AI provider,\ndatabase, storage, or discovery directly]
     end
 
     subgraph NextApp[Next.js Application - App Router on Node.js]
       AR[App Router\nPages/Layouts/Server Components]
-      RH[API Route Handlers\napp/api/.../route.js]
-      VAL[Data Validation & Provenance Checks]
+      RH[API Route Handlers\ninteractive, short-lived]
+      VAL[Validation + Session Scope]
 
-      subgraph Domain[Server-side Services / Domain Logic]
+      subgraph Shared[Shared Services]
+        SES[Session/Context]
+        SYL[Syllabus Read]
         RS[Resource Service]
-        EPS[Exam Preparation Service]
+        NOTES[Personal Notes Service]
         CTX[Context Builder]
-        PYQ[PYQ Evidence &\nDeterministic Prioritisation]
-        SCH[Schedule Generation\nstudy + revision]
-        READY[Readiness Engine]
-        AIAS[AI Analysis Service]
-        AIS[AI Follow-up Assistant Service]
+        AIS[Assistant Service]
+        ADP[AI Provider Adapter\nserver-only]
       end
 
-      subgraph AIBoundary[AI Integration Boundary]
-        ADP[Provider Adapter\nserver-only]
+      subgraph Engines[Independent Engines]
+        SCH[Scheduling Engine\ndeterministic]
+        PROG[Progress Engine\ndeterministic]
       end
+    end
 
-      subgraph Collection[Resource Collection - Independent of Frontend]
-        SS[Scraper Service]
-        CH[Cheerio HTML Extraction]
-        PDF[PDF Text Extraction\nlibrary TBD/approved]
-      end
+    subgraph Jobs[Protected CLI / Script Jobs]
+      DISC[Resource Discovery Engine]
+      AIA[AI Analysis Engine]
+      CH[Cheerio HTML Extraction]
+      PDF[PDF Text Extraction\nlibrary TBD/approved]
     end
 
     subgraph External[External Services]
       AIP[(Configurable LLM API)]
-      EN[(E-next Website)]
+      EN[(E-next Website\npermitted sections)]
     end
 
     subgraph Data[Persistence]
       SB[Supabase]
       PG[(PostgreSQL)]
+      ST[(Supabase Storage\nprivate notes bucket)]
     end
 
     UI <--> AR
     UI <--> RH
     UI -.-> NOTE
-    AR --> RS
-    AR --> EPS
+
     RH --> VAL
+    VAL --> SES
+    VAL --> SYL
     VAL --> RS
-    VAL --> EPS
-    VAL --> AIAS
+    VAL --> NOTES
+    VAL --> SCH
+    VAL --> PROG
     VAL --> AIS
-    EPS --> PYQ
-    EPS --> SCH
-    EPS --> READY
-    EPS --> CTX
-    AIAS --> PDF
-    AIAS --> ADP
+
+    RS --> PG
+    NOTES --> ST
+    NOTES --> PG
+    SCH --> PG
+    PROG --> PG
     AIS --> CTX
+    CTX --> PG
     AIS --> ADP
     ADP --> AIP
-    AIAS --> VAL
-    AIS --> VAL
-    RS --> SB
-    EPS --> SB
-    AIAS --> SB
-    AIS --> SB
-    SS --> VAL
-    SS --> CH
-    SS --> SB
-    CH -. parses HTML from .-> SS
-    SS -. compliant HTTP fetch\n(if feasible) .-> EN
-    SB --> PG
+
+    DISC --> CH
+    DISC --> PG
+    CH -. static HTML fetch .-> EN
+    AIA --> PDF
+    AIA --> ADP
+    AIA --> PG
+
+    AR --> RS
+    AR --> SYL
+    SB --- PG
+    SB --- ST
 ```
 
-### 3.3 AI-augmented exam preparation pipeline (conceptual)
-
-The requested pipeline is represented below. Note that PYQ analysis is an **asynchronous/background-capable** stage with caching, and the scheduling/progress engines are deterministic. AI does not allocate tasks; it supplies validated analysis and recommendations.
-
-**Terminology note:** "Frequency Analysis" in this pipeline refers to AI-assisted extraction of question/topic evidence. The numeric frequency totals are computed by application logic from actual stored question-paper mappings (see 6.2–6.3 and the frequency rule in `REQUIREMENTS.md`), not invented by the model.
-
-```text
-           EXAM PREPARATION
-                  |
-                  v
-           STUDENT INPUT
-                  |
-                  v
-             PYQ SERVICE
-                  |
-                  v
-             AI ANALYSIS
-                  |
-          Topic Identification
-          Frequency Analysis
-          Pattern Recognition
-                  |
-                  v
-          STRUCTURED RESULTS
-                  |
-                  v
-          SCHEDULING ENGINE
-                  |
-          Daily Study Targets
-          Priority Allocation
-          Schedule Adjustment
-                  |
-                  v
-          PROGRESS ENGINE
-                  |
-          Completion Tracking
-          Readiness Calculation
-                  |
-                  v
-          STUDENT DASHBOARD
-                  |
-                  v
-          AI FOLLOW-UP ASSISTANT
-                  |
-          Contextual Responses
-```
+### 3.4 Conceptual engine pipeline
 
 ```mermaid
 flowchart TD
-    EP[Exam Preparation] --> SI[Student Input]
-    SI --> PYQS[PYQ Service\npapers, metadata, readability]
-    PYQS --> AIA[AI Analysis\nquestion extraction, topic classification,\nsimilarity/pattern suggestions]
-    AIA --> SR[Structured Results\nsource-backed questions + labelled estimates]
-    SR --> SE[Scheduling Engine\npriority ordering, study + revision allocation]
-    SE --> PE[Progress Engine\ncompletion tracking, readiness]
-    PE --> DASH[Student Dashboard]
-    DASH --> ASST[AI Follow-up Assistant\nplan-scoped context]
-    ASST --> RESP[Contextual Responses]
+    ONB[Onboarding\nprogram + semester] --> SYL[Official Syllabus\nversioned canonical topics]
+    SYL --> SEL[Subject/Topic Selection]
+    SYL --> DISC[Resource Discovery Engine\npermitted E-next sections]
+    DISC --> REG[Registered Resources &\nPYQ Candidates]
+    REG --> CLASS[AI Analysis Engine\nresource classification]
+    CLASS --> CAT[Classified Resources\nprovenance preserved]
 
-    AIA -. validated before storage .-> SR
-    SE -. deterministic allocation .-> PE
-    PE -. deterministic readiness .-> DASH
-    ASST -. no direct mutation .-> PE
+    REG --> PYQA[AI Analysis Engine\nPYQ extraction/mapping]
+    PYQA --> EVID[Validated Evidence +\nDeterministic Signals]
+    SEL --> PLAN[Exam Plan]
+    EVID --> SCH[Scheduling Engine\ndeterministic priority + allocation]
+    PLAN --> SCH
+    SCH --> TASKS[Schedule Versions +\nStudy/Revision Tasks]
+    TASKS --> PROG[Progress Engine\ncompletion + readiness]
+    PROG --> DASH[Student Dashboard]
+    DASH --> ASST[AI Assistant\nplan-scoped, read-only]
+
+    DISC -. no LLM .-> REG
+    PYQA -. AI understanding only .-> EVID
+    SCH -. no AI .-> TASKS
+    PROG -. no AI .-> DASH
+    ASST -. no mutation .-> DASH
 ```
+
 
 ## 4. Frontend-to-Backend Communication
 
 ### 4.1 Communication patterns (MVP)
-- **Server-rendered reads (preferred where suitable):** App Router Server Components call server-side service functions to fetch data for initial page rendering (e.g., resource listings, plan views), reducing client-side data-fetch complexity.
-- **Client-initiated mutations/interactions:** Client Components submit forms or trigger actions (create plan, update progress, generate/reschedule) via HTTP requests to Route Handlers.
-- **Route Handlers as boundary:** Route Handlers validate inputs, invoke services/domain logic, and return structured JSON responses (or appropriate HTTP errors).
-- **No direct frontend-to-database access:** UI components do not connect directly to PostgreSQL.
-- **No frontend scraping:** UI never fetches/parses E-next pages directly.
-- **No direct frontend-to-AI access:** UI never calls the LLM provider or holds AI API keys. Analysis/assistant requests go through Route Handlers and server-side services.
-- **Asynchronous analysis:** PYQ analysis requests return a status/job reference; the UI reflects `pending`/`processing`/`analysed`/`partial`/`unreadable`/`failed` states without blocking schedule or progress views.
-- **Assistant requests:** Client Components send plan-scoped questions to a Route Handler; the server builds context, calls the provider, validates the response, and returns a grounded answer.
+- **Server-rendered reads (preferred where suitable):** App Router Server Components call server-side service functions to fetch syllabus, resource listings, plan views, and status for initial rendering.
+- **Client-initiated mutations/interactions:** Client Components submit forms or trigger actions (onboarding, plan create/update, progress update, schedule/recompute, note upload/delete, assistant question) via HTTP requests to Route Handlers.
+- **Session resolution at boundary:** Every interactive request resolves the anonymous server-issued session and scopes reads/writes accordingly. Cross-session access returns no data.
+- **Route Handlers as boundary:** Route Handlers validate inputs, enforce session scope, invoke engine contracts/shared services, and return structured JSON responses (or appropriate HTTP errors). They do **not** run discovery crawls or multi-paper AI analysis.
+- **No direct frontend-to-database/storage/AI access:** UI components do not connect directly to PostgreSQL, Supabase Storage, the LLM provider, or third-party sites.
+- **No frontend discovery/scraping:** UI never fetches/parses E-next pages.
+- **Asynchronous discovery and AI analysis:** Discovery and AI analysis run via the **protected CLI/script execution model**. The UI reads run/status records (e.g., `pending`/`running`/`completed`/`partial`/`failed`, and paper states `unreadable`/`partial`) but does not block deterministic planning views.
+- **Personal notes:** Uploads are sent to a Route Handler, validated server-side, stored in a private bucket, and served only through server-mediated, session-scoped access.
+- **Assistant requests:** Client Components send plan-scoped questions to a Route Handler; the server builds bounded context from stored engine outputs, calls the provider, validates the response, stores conversation/usage records, and returns a grounded answer.
 
 ### 4.2 Frontend-to-backend communication diagram (Mermaid)
 
@@ -221,162 +211,182 @@ sequenceDiagram
     participant UI as Frontend UI (React)
     participant AR as App Router / Server Components
     participant RH as API Route Handlers
-    participant VAL as Data Validation
-    participant SVC as Resource/Exam Services
+    participant VAL as Validation + Session
+    participant SVC as Shared Service / Engine Contract
     participant DB as Supabase/PostgreSQL
+    participant ST as Supabase Storage (notes)
 
     U->>UI: Navigate / interact
     alt Server-rendered page load (read)
       UI->>AR: Request route
-      AR->>SVC: Call server-side service
-      SVC->>DB: Query data
+      AR->>SVC: Call server-side read/service
+      SVC->>DB: Query scoped data
       DB-->>SVC: Rows/results
       SVC-->>AR: View data/DTO
       AR-->>UI: Rendered HTML/UI
-    else Client action (create/update/generate/reschedule)
-      UI->>RH: HTTP request (JSON/form payload)
-      RH->>VAL: Validate input
-      VAL-->>RH: Valid / validation errors
-      alt Invalid input
-        RH-->>UI: 4xx with error details
-      else Valid input
-        RH->>SVC: Execute use case
-        SVC->>DB: Read/write data
-        DB-->>SVC: Persisted/results
+    else Client action (onboarding, plan, progress, reschedule, assistant)
+      UI->>RH: HTTP request
+      RH->>VAL: Validate input + resolve session
+      alt Invalid / unauthorised scope
+        VAL-->>RH: Error
+        RH-->>UI: 4xx
+      else Valid
+        RH->>SVC: Invoke contract/service
+        SVC->>DB: Read/write owned tables
+        DB-->>SVC: Result
         SVC-->>RH: Outcome
-        RH-->>UI: Success response (JSON/state trigger)
-        UI-->>U: Updated UI/progress/schedule
+        RH-->>UI: JSON/state
+        UI-->>U: Updated UI
       end
+    else Personal note upload
+      UI->>RH: multipart upload
+      RH->>VAL: Validate session, type, size
+      RH->>ST: Store private object
+      RH->>DB: Store note metadata
+      RH-->>UI: Success/error
     end
 ```
 
-## 5. Resource Collection Data Flow (E-next to Storage)
+## 5. Resource Discovery, Classification, and Notes Data Flow
 
 ### 5.1 Design intent and boundaries
-- The **scraper service is independent of frontend components** and is not part of user-facing request/response rendering.
-- Collection is a **backend/operational workflow** (manual trigger, script, or controlled server-side job) that stores validated records for later retrieval.
-- Collection may register PYQ PDFs as analysis candidates (metadata/hash/readability status) but **must not invoke the LLM**; AI analysis is a separate, independently triggered workflow.
-- **Do not assume E-next has a public API.** Before implementation, investigate:
-  - Actual website structure and URL patterns
-  - Content availability and consistency
-  - Access restrictions (authentication, rate limits, CAPTCHAs, geo/IP restrictions)
-  - Legal/ethical and terms-of-use constraints relevant to compliant collection
-  - Technical scraping feasibility with Cheerio (static HTML vs dynamic/client-rendered content)
-- **Compliance constraint:** Do not bypass authentication, access controls, or website restrictions.
+- **Discovery is independent of the frontend** and runs only via the protected CLI/script execution model.
+- Discovery registers candidates and reports coverage; it **does not** invoke the LLM and does not assert certainty it lacks.
+- **AI classification is a proposal step** owned by the AI Analysis Engine. High-confidence proposals may be auto-applied per the documented threshold; low-confidence or conflicting items require review. Original source labels are preserved.
+- **Third-party resources are link-only by default.** Mirroring/re-hosting requires separate approval.
+- **Personal notes are session-private**, stored in an approved private bucket, and excluded from AI in MVP.
+- Before implementation, investigate E-next structure, static vs dynamic rendering, robots/terms, rate limits, and compliant access. Do not bypass authentication, CAPTCHAs, paywalls, or access controls.
 
-### 5.2 Resource collection flow diagram (Mermaid)
+### 5.2 Resource discovery flow (Mermaid)
 
 ```mermaid
 flowchart TD
-    A[Start collection workflow\nmanual/controlled trigger] --> B[Feasibility & access check\nstructure, permissions, restrictions]
-    B -->|Not feasible or not permitted| X[Stop workflow\nlog reason and unresolved issues]
-    B -->|Feasible and permitted| C[Scraper Service: request allowed pages/resources]
-    C --> D[Receive HTML/content response]
-    D --> E[Cheerio Extraction\nparse and extract fields]
-    E --> F[Normalise candidate records\nprogram/year/semester/subject/type/title/ref]
-    F --> G[Data Validation\nrequired fields, formats, safe references]
-    G -->|Invalid| H[Reject/quarantine record\nlog validation errors]
-    G -->|Valid| I[Deduplicate / upsert logic\n(service-level rule)]
-    I --> J[Store resource metadata in Supabase/PostgreSQL]
-    H --> K[Collection summary/report]
-    J --> K
-    X --> K
-    K --> L[Resources Module reads stored records\n(no live scraping dependency)]
+    A[Start protected discovery job\nCLI/script or cron hook] --> B[Load config, seeds, lock]
+    B -->|Lock exists| X0[Reject: already running]
+    B --> C[Feasibility/compliance check\nrobots, access, scope]
+    C -->|Not permitted| X[Stop/skip sections\nrecord reason]
+    C -->|Permitted| D[Traverse sections + pagination]
+    D --> E[Cheerio: parse static HTML]
+    E --> F[Normalise candidates\nURL, section context, observed type]
+    F --> G[Validate + dedupe\nURL/hash, existing records]
+    G --> H[Upsert resources / pyq_paper candidates\nmark removed inactive]
+    H --> I[Record per-item results]
+    X --> J[Persist run summary]
+    X0 --> J
+    I --> J
+    J --> K[Coverage report\nattempted/found/failed/skipped]
+    K --> L[UI reads stored results/status]
 ```
 
-### 5.3 Resource retrieval flow (application runtime)
-- User browses Resources UI → App Router/Route Handler requests data → Resource service queries PostgreSQL via Supabase → validated/stored records returned to UI.
-- If scraper has never run or collection is incomplete, UI shows empty/partial states based on stored data (not scraper errors).
+### 5.3 Resource classification flow (Mermaid)
 
-### 5.4 PYQ registration and analysis handoff
-- Collected/curated PYQ PDFs are registered as `pyq_papers` with paper metadata, source, content hash/file identity, and an initial analysis status (`pending`).
-- A readability/text-extraction step marks papers `unreadable`/`partial` where applicable.
-- The AI analysis service consumes registered readable papers; the collection/scraper path does **not** invoke the LLM.
-- The Resources Module continues to serve registered resources independently of whether analysis has run.
-- Analysis results/evidence are stored separately from raw resource metadata, with provenance and cache keys.
+```mermaid
+flowchart TD
+    A[Discovered resource/candidate] --> B[AI Analysis Engine\nclassification run]
+    B --> C[Deterministic evidence\nsection, URL, filename, syllabus match]
+    B --> D[Optional AI proposal\nprovider adapter]
+    C --> E[Validate + score confidence]
+    D --> E
+    E --> F[Store classification record\nobserved + proposed + provenance]
+    F --> G{Conflict or low confidence?}
+    G -->|No, threshold met| H[Auto-apply classification]
+    G -->|Yes| I[Mark pending_review\nflag BSc CS/BSc IT conflicts]
+    H --> J[Preserve original labels\nupdate applied links]
+    I --> J
+    J --> K{Dependent PYQ/analysis?}
+    K -->|Yes| L[Flag stale + recompute deterministically when accepted]
+    K -->|No| M[Resource visible with provenance]
+    L --> M
+```
+
+### 5.4 Personal notes upload flow (Mermaid)
+
+```mermaid
+flowchart TD
+    A[Student selects file] --> B[Route Handler\nresolve session]
+    B --> C[Validate MIME, extension, size\nreject unsafe/oversized]
+    C -->|Invalid| D[Return error\nno partial record]
+    C -->|Valid| E[Store in private bucket\nrandomised path]
+    E --> F[Store metadata\nname, type, size, checksum, session]
+    F --> G[List/delete via server-mediated access]
+    G --> H[Excluded from AI prompts/context in MVP]
+```
+
+### 5.5 Resource retrieval flow (application runtime)
+- User browses Resources UI → session/onboarding context resolved → Resource service queries stored, published data (syllabus, discovered/classified resources, and session-private personal notes where applicable).
+- UI displays type, subject mapping, classification provenance, and "found under X, classified as Y" where different.
+- "No results" is distinguished from "not discovered yet" / "pending review" / "coverage gap" using run summaries and classification status.
+- External sites are not queried at browse time in MVP.
 
 ## 6. Exam Preparation Data Flow
 
-### 6.1 Exam preparation flow diagram (Mermaid)
+### 6.1 Exam preparation flow (Mermaid)
 
 ```mermaid
 flowchart TD
-    A[User creates/edits exam plan] --> B[Input: subjects, exam dates,\ndaily study hours, topics]
-    B --> C[Route Handler boundary\nvalidate input]
-    C -->|Invalid| C1[Return validation errors]
-    C -->|Valid| D[Exam Preparation Service]
-    D --> E[Persist plan, subjects, topics\nSupabase/PostgreSQL]
-    E --> F{Valid PYQ analysis\navailable/cached?}
-    F -->|No| G[AI Analysis Service\nPDF text -> AI -> validation]
-    G --> H[Store structured analysis\nsource-backed evidence + AI estimates]
-    F -->|Yes| H
-    H --> I[Deterministic prioritisation\nverified frequency + bounded AI recommendation\n+ urgency + revision need]
-    I --> J[Revision-aware schedule generation\ndaily limits, block rules, exam boundaries]
-    J --> K[Persist study/revision tasks]
-    K --> L[Student dashboard\ncountdown, priorities, schedule, readiness]
+    A[Onboarding/session context] --> B[Select subjects + canonical topics\nfrom syllabus version]
+    B --> C[Create/edit exam plan\nsubjects, exam dates, daily hours]
+    C --> D[Route Handler: validate + persist]
+    D --> E[Load available validated analysis/evidence]
+    E --> F{Sufficient analysis cached?}
+    F -->|No| G[Continue with syllabus/manual topics\nand available deterministic data]
+    F -->|Yes| H[Use cached analysis + deterministic signals]
+    G --> I[Scheduling Engine\nprioritise, allocate study/revision]
+    H --> I
+    I --> J[Persist schedule version + tasks\nreport overflow/at-risk]
+    J --> K[Dashboard\ncountdown, priorities, schedule, readiness]
+    K --> L[Progress Engine\nrecord events, missed/completed]
+    L --> M[Update progress + readiness snapshot]
+    M --> N{Reschedule needed?}
+    N -->|No| K
+    N -->|Yes| O[Scheduling Engine recalculates\nremaining days only, new version]
+    O --> J
+    K --> P[Assistant: plan-scoped read-only context]
+    P --> K
 
-    L --> M[User marks study/revision tasks]
-    M --> N[Progress engine updates state]
-    N --> O[Readiness engine recomputes\ncompletion, coverage, revision, time feasibility]
-    O --> P{Reschedule needed?}
-    P -->|No| L
-    P -->|Yes| Q[Adaptive rescheduling\nremaining days only]
-    Q --> R[Persist updated schedule\nor report overflow]
-    R --> L
-
-    L --> S[AI follow-up assistant\nplan-scoped context]
-    S --> T[Grounded response\nno data mutation]
-    T --> L
-
-    G -. AI unavailable/failure .-> U[Deterministic fallback\nmanual/stored topics + labelled estimates]
-    U --> I
+    Q[Protected AI analysis job\nCLI/script] -. produces/refreshes .-> E
 ```
 
 ### 6.2 Deterministic logic placement
-- **Deterministic prioritisation**, **schedule generation**, **readiness**, and **rescheduling** are domain logic components (service modules), not UI components and not AI responsibilities.
-- They consume explicit inputs (plan dates, daily hours, topics, verified PYQ evidence, bounded AI estimates, progress state, revision state, reference date) and produce explainable outputs (priority components, scheduled tasks, readiness components, overflow indicators).
-- The same logic is reused for initial generation and adaptive rescheduling (with updated remaining time and pending work).
-- AI outputs are **inputs** to this logic only after validation; AI never writes tasks, progress, readiness values, or verified academic facts directly.
+- **Scheduling Engine** owns deterministic prioritisation, schedule generation, recalculation, overflow detection, and schedule versioning. It consumes validated evidence snapshots, syllabus/plan inputs, constraints, and current progress state (read-only).
+- **Progress Engine** owns task completion/missed events, progress summaries, syllabus/selected coverage, and readiness snapshots.
+- Both engines are deterministic, explainable, and independent of live AI availability. They do not import provider-specific AI code.
+- AI outputs enter scheduling only after validation and provenance tagging; AI never writes tasks, progress, readiness values, or verified records.
 
-### 6.3 AI PYQ analysis workflow (Mermaid)
+### 6.3 AI PYQ analysis workflow (protected job, Mermaid)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant U as User/Maintenance
-    participant RH as Route Handler
-    participant AIAS as AI Analysis Service
+    participant OP as Operator / Protected Job
+    participant AIA as AI Analysis Engine
     participant PDF as PDF Text Extraction
     participant ADP as AI Provider Adapter
     participant AIP as LLM Provider
     participant VAL as Validation/Provenance
-    participant PYQ as Deterministic PYQ Logic
     participant DB as Supabase/PostgreSQL
 
-    U->>RH: Request analysis for subject/papers
-    RH->>AIAS: Validate request + start analysis
-    AIAS->>DB: Load papers, hashes, cached analysis
+    OP->>AIA: Start analysis run (scope, lock)
+    AIA->>DB: Load papers, syllabus topics, cache keys
     alt Valid cached analysis exists
-      DB-->>AIAS: Cached structured analysis
-      AIAS-->>RH: Return cached result + status
+      DB-->>AIA: Cached structured analysis
+      AIA->>DB: Record run status/reuse
     else Analysis required
-      AIAS->>PDF: Extract text + page references
-      PDF-->>AIAS: Text or unreadable/partial status
-      AIAS->>ADP: Request JSON analysis (untrusted text delimited)
+      AIA->>PDF: Extract text + page references
+      PDF-->>AIA: Text or unreadable/partial status
+      AIA->>ADP: Request JSON analysis (untrusted text delimited)
       ADP->>AIP: Provider HTTP request
       AIP-->>ADP: Raw response
-      ADP-->>AIAS: Parsed candidate JSON
-      AIAS->>VAL: Validate schema, fields, confidence, provenance
+      ADP-->>AIA: Parsed candidate JSON
+      AIA->>VAL: Validate schema, mappings, confidence, provenance
       alt Invalid output
-        VAL-->>AIAS: Reject/quarantine
-        AIAS->>DB: Record failed status (preserve prior valid result)
-        AIAS-->>RH: Failure/partial status
+        VAL-->>AIA: Reject/quarantine
+        AIA->>DB: Record failed status (preserve prior valid result)
       else Valid output
-        VAL-->>AIAS: Validated candidate data
-        AIAS->>DB: Store questions/mappings/estimates with provenance
-        AIAS->>PYQ: Compute frequencies from actual paper mappings
-        PYQ->>DB: Store deterministic signals
-        AIAS-->>RH: Structured analysis + papers used
+        VAL-->>AIA: Validated candidate data
+        AIA->>DB: Store questions/mappings/estimates with provenance
+        AIA->>DB: Compute/store deterministic signals from accepted mappings
+        AIA->>DB: Record run success/partial + usage
       end
     end
 ```
@@ -397,9 +407,9 @@ sequenceDiagram
 
     U->>UI: Ask exam-preparation question
     UI->>RH: POST plan-scoped question
-    RH->>AIS: Validate plan/question/guardrails
+    RH->>AIS: Validate session, plan ownership, guardrails
     AIS->>CTX: Build bounded context
-    CTX->>DB: Load plan, analysis, priorities, progress, readiness
+    CTX->>DB: Load plan, syllabus, analysis, priorities, progress, readiness
     DB-->>CTX: Stored state
     CTX-->>AIS: Context snapshot + token budget
     AIS->>ADP: Request grounded response
@@ -418,18 +428,20 @@ sequenceDiagram
 - **Provider independence:** A small adapter interface isolates provider-specific HTTP details. Domain logic and UI depend on normalised operations/results, not provider payloads.
 - **Configuration:** Provider, model, key, base URL, timeout, token limits, and budget settings are environment-driven and server-only.
 - **Structured output:** Requests ask for JSON; responses are parsed defensively and validated against required fields/types before persistence.
-- **Caching:** Analysis is keyed by paper content hash + prompt/analysis version + model. Unchanged papers are reused; explicit re-analysis can refresh results.
+- **Caching:** Analysis is keyed by paper content hash + prompt/analysis version + model (and scope/config where relevant). Unchanged inputs are reused; explicit re-analysis can refresh results.
 - **Usage and limits:** Log operation type, provider/model, token usage (when available), latency, status, and estimated cost. Enforce timeouts, bounded retries/backoff, concurrency, and budgets.
-- **No direct data authority:** AI cannot write schedules, progress, readiness, or verified records. Application services own persistence and state transitions.
-- **Provenance:** AI-generated inferences/estimates carry `ai_estimate` provenance and confidence where available; source-grounded extracted questions carry `source_backed` provenance with extraction confidence; deterministic calculations are labelled `deterministic_derived`. AI estimates are never silently promoted to verified/source-backed status.
+- **No direct data authority:** AI cannot write schedules, progress, readiness, or verified records. Engines own persistence and state transitions.
+- **Provenance:** Extracted source-grounded questions may carry `source_backed` extraction provenance; classifications/mappings/estimates carry `ai_estimate` or reviewed provenance as applicable; deterministic calculations are `deterministic_derived`. AI estimates are never silently promoted to verified/source-backed status.
 
 ## 7. Database Interaction Flow
 
 ### 7.1 Interaction principles
-- Route Handlers and server-side services are the primary callers of data-access logic.
-- Data validation occurs before writes and after/around external ingestion parsing where applicable.
-- PostgreSQL (via Supabase) is the system of record for MVP application data.
-- Queries should be scoped by academic context and plan identifiers to support efficient retrieval and predictable behaviour.
+- Route Handlers and server-side services/engines are the primary callers of data-access logic.
+- Every interactive request resolves the anonymous session and scopes reads/writes to that session where applicable.
+- Data validation occurs before writes and after/around discovery parsing, upload handling, and AI output parsing.
+- PostgreSQL (via Supabase) is the system of record for MVP application data; Supabase Storage holds only approved personal-note objects.
+- Queries should be scoped by session, academic context, plan identifiers, syllabus version, and engine ownership to support correctness and predictable behaviour.
+- Engines write only their owned tables; cross-engine reads use published outputs/contracts.
 
 ### 7.2 Database interaction flow diagram (Mermaid)
 
@@ -438,74 +450,86 @@ sequenceDiagram
     autonumber
     participant UI as Frontend UI
     participant RH as Route Handler / Server Entry
-    participant VAL as Data Validation
-    participant SVC as Domain Service
-    participant DAL as Data Access Layer (Supabase client/queries)
+    participant VAL as Validation + Session
+    participant SVC as Service / Engine Contract
+    participant DAL as Data Access (Supabase client)
     participant PG as PostgreSQL
+    participant ST as Supabase Storage
 
     UI->>RH: Read/write request
-    RH->>VAL: Validate payload/params
-    alt Validation fails
+    RH->>VAL: Validate payload/params + resolve session
+    alt Validation/scope fails
       VAL-->>RH: Errors
       RH-->>UI: 4xx response
     else Validation passes
-      RH->>SVC: Execute use case
-      SVC->>DAL: Query/command
-      DAL->>PG: SQL over Supabase
-      PG-->>DAL: Result set / write result
-      DAL-->>SVC: Mapped data/result
-      SVC-->>RH: Domain response
+      RH->>SVC: Execute use case / contract
+      alt Personal note upload
+        SVC->>ST: Store private object
+        SVC->>DAL: Write metadata (owned)
+      else DB operation
+        SVC->>DAL: Query/command (owned/published reads)
+        DAL->>PG: SQL over Supabase
+        PG-->>DAL: Result
+        DAL-->>SVC: Mapped data
+      end
+      SVC-->>RH: Outcome
       RH-->>UI: JSON/render data
     end
 ```
 
 ## 8. Proposed Database Entities and Relationships
 
-> **Note:** This is a proposed logical model for MVP planning and documentation consistency. Exact table/column names, constraints, and indexes are finalised during Phase 2 (database design and Supabase integration).
+> **Note:** This is a proposed logical model for MVP planning and documentation consistency. Exact table/column names, constraints, indexes, enums, and RLS/policy choices are finalised during Phase 2 (database design and Supabase integration). Ownership indicates which engine/service is the primary writer.
 
 ### 8.1 Entity overview
 
-| Entity | Purpose | Key fields (proposed) |
-| --- | --- | --- |
-| `programs` | Supported academic programs | `id`, `name` (BSc CS/BSc IT), `university` |
-| `academic_terms` | Year/semester (or equivalent term) structure | `id`, `program_id`, `label`, `sequence_no` |
-| `subjects` | Subject catalog entries | `id`, `program_id`, `academic_term_id` (nullable if flexible), `name`, `code` (optional) |
-| `resources` | Resource metadata and access references | `id`, `subject_id`, `type` (PYQ/STUDY_MATERIAL), `title`, `academic_year`/`session` (optional), `source_name`, `source_url` (optional), `access_url`/`reference`, `content_hash` (optional), `metadata` (optional JSON) |
-| `pyq_papers` | PYQ paper-level records and analysis status | `id`, `resource_id`, `subject_id`, `paper_year`, `exam_session`, `source_name`, `file_hash`, `text_status`, `analysis_status`, `analysis_version`, `notes` |
-| `pyq_questions` | Questions extracted from actual papers | `id`, `pyq_paper_id`, `analysis_run_id`, `question_number`, `question_text`, `page_ref`, `marks` (optional), `extraction_confidence`, `provenance` (`source_backed`), `review_status` |
-| `pyq_question_topics` | Question-to-topic classifications | `id`, `question_id`, `topic_id`, `confidence`, `provenance` (`ai_estimate`/`source_backed`), `review_status` |
-| `pyq_similarity_groups` | Similar/recurring question groups suggested by AI | `id`, `subject_id`, `analysis_run_id`, `label`, `confidence`, `provenance` (`ai_estimate`) |
-| `pyq_similarity_members` | Questions belonging to a similarity group | `id`, `group_id`, `question_id` |
-| `topics` | Topics used for prioritisation/planning | `id`, `subject_id`, `name`, `source` (manual/pyq_derived), `default_effort_minutes` (optional) |
-| `topic_pyq_signals` | Deterministic PYQ-derived evidence | `id`, `topic_id`, `subject_id`, `frequency_count`, `papers_count`, `latest_exam_year` (optional), `computed_at`, `provenance` (`deterministic_derived`) |
-| `topic_ai_insights` | AI estimates for topic difficulty/effort/importance | `id`, `topic_id`, `analysis_run_id`, `difficulty_estimate`, `estimated_minutes`, `importance_recommendation`, `confidence`, `provider`, `model`, `prompt_version`, `provenance` (`ai_estimate`) |
-| `pyq_analysis_runs` | Track analysis/caching/usage for PYQ processing | `id`, `subject_id`, `paper_ids` (JSON), `content_hash`, `prompt_version`, `provider`, `model`, `status`, `papers_used`, `papers_failed`, `token_usage`, `cost_estimate`, `started_at`, `completed_at`, `error_code` |
-| `exam_plans` | Exam preparation plan header | `id`, `name`, `daily_study_hours`, `start_date` (optional), `revision_ratio` (default 0.20), `timezone/context` (optional), `created_at`, `updated_at` |
-| `exam_plan_subjects` | Subjects included in a plan with exam dates | `id`, `exam_plan_id`, `subject_id`, `exam_date` |
-| `exam_plan_topics` | Topics selected/attached to a plan (and optional overrides) | `id`, `exam_plan_id`, `topic_id` (nullable if manual-only), `subject_id`, `custom_title` (optional), `importance_override` (optional), `estimated_minutes`, `revision_required` |
-| `study_tasks` | Generated study/revision items per day | `id`, `exam_plan_id`, `exam_plan_subject_id`, `exam_plan_topic_id` (nullable if generic), `task_type` (`study`/`revision`), `scheduled_date`, `planned_minutes`, `priority_rank/score_snapshot` (optional), `status` (pending/completed) |
-| `readiness_snapshots` | Stored readiness history for explainability | `id`, `exam_plan_id`, `score`, `components` (JSON), `days_remaining`, `reference_date`, `computed_at` |
-| `ai_conversations` | Plan-scoped assistant conversations | `id`, `exam_plan_id`, `created_at`, `updated_at` |
-| `ai_messages` | Assistant/user messages and context metadata | `id`, `conversation_id`, `role`, `content`, `context_snapshot` (JSON, optional), `provenance`, `provider`, `model`, `tokens_in`, `tokens_out`, `created_at` |
-| `ai_usage_logs` | AI operation usage/cost/error audit | `id`, `operation`, `exam_plan_id` (optional), `provider`, `model`, `tokens_in`, `tokens_out`, `latency_ms`, `status`, `error_code`, `estimated_cost`, `created_at` |
-| `ingestion_runs` (optional, operational) | Track scraper/collection executions | `id`, `source_name`, `started_at`, `ended_at`, `status`, `summary`, `error_message` (optional) |
+| Entity | Owner / writer | Purpose | Key fields (proposed) |
+| --- | --- | --- | --- |
+| `programs` | catalog/seed | Supported programs | `id`, `name` (BSc CS/BSc IT), `university` |
+| `academic_terms` | catalog/seed | Semester structure | `id`, `program_id`, `label`, `sequence_no` |
+| `subjects` | catalog/syllabus seed | Subject catalog per term | `id`, `program_id`, `academic_term_id`, `name`, `code` (optional) |
+| `syllabus_versions` | syllabus maintenance | Versioned official syllabus | `id`, `subject_id`, `version_label`, `source_ref`, `effective_date`, `status` |
+| `syllabus_units` | syllabus maintenance | Units within a syllabus subject | `id`, `syllabus_version_id`, `unit_no`, `title` |
+| `syllabus_topics` | syllabus maintenance | Canonical topics | `id`, `syllabus_unit_id`, `syllabus_version_id`, `subject_id`, `code`, `name`, `normalized_name`, `sequence_no` |
+| `topic_aliases` | syllabus maintenance / reviewed AI mapping | Alternative labels mapped to canonical topics | `id`, `syllabus_topic_id`, `alias`, `normalized_alias`, `provenance`, `status` |
+| `sessions` | session service | Anonymous server-issued sessions | `id`, `created_at`, `last_seen_at`, `expires_at`, `status` |
+| `session_contexts` | session service | Onboarding selections | `id`, `session_id`, `program_id`, `academic_term_id`, `selected_subject_ids` (JSON), `selected_topic_ids` (JSON), `updated_at` |
+| `discovery_runs` | Resource Discovery | Discovery job execution/audit | `id`, `scope`, `config_version`, `status`, `started_at`, `completed_at`, `summary` (JSON), `error_summary` |
+| `discovery_pages` | Resource Discovery | Pages/sections visited | `id`, `run_id`, `url`, `section_context` (JSON), `status`, `skip_reason`, `visited_at` |
+| `resources` | Resource Discovery (register), AI Analysis/review (applied classification links) | Discovered/curated resource records | `id`, `subject_id` (applied, nullable if uncertain), `type` (applied), `title`, `academic_year/session` (optional), `source_name`, `source_url`, `observed_section` (JSON), `observed_labels` (JSON), `access_reference`, `content_hash`, `discovery_run_id`, `status` (active/inactive/pending_review), `first_seen_at`, `last_seen_at` |
+| `pyq_papers` | Resource Discovery (candidate), AI Analysis (analysis/readability status) | PYQ paper records | `id`, `resource_id`, `subject_id` (applied), `paper_year`, `exam_session`, `file_hash`, `text_status`, `analysis_status`, `analysis_version`, `stale_reason`, `notes` |
+| `resource_classifications` | AI Analysis / operator review | Classification proposals and decisions | `id`, `resource_id`, `run_id` (optional), `observed` (JSON), `proposed` (JSON), `confidence`, `provenance`, `model/prompt_version`, `threshold_applied`, `status` (proposed/auto_applied/pending_review/accepted/rejected), `reviewed_by/context`, `reviewed_at`, `created_at` |
+| `personal_notes` | Personal Notes service | Session-private uploaded notes | `id`, `session_id`, `subject_id` (optional), `original_filename`, `storage_path`, `mime_type`, `size_bytes`, `checksum`, `uploaded_at`, `deleted_at` (optional) |
+| `exam_plans` | Scheduling (header via service) | Plan header | `id`, `session_id`, `name`, `daily_study_hours`, `start_date`, `revision_ratio`, `syllabus_version_refs` (JSON), `created_at`, `updated_at` |
+| `exam_plan_subjects` | Scheduling/service | Subjects and exam dates in plan | `id`, `exam_plan_id`, `session_id`, `subject_id`, `syllabus_version_id`, `exam_date` |
+| `exam_plan_topics` | Scheduling/service | Selected/manual topics in plan | `id`, `exam_plan_id`, `session_id`, `exam_plan_subject_id`, `syllabus_topic_id` (nullable if manual), `is_canonical`, `custom_title`, `estimated_minutes`, `revision_required`, `provenance` |
+| `schedule_versions` | Scheduling Engine | Schedule generation/recalculation history | `id`, `exam_plan_id`, `version_no`, `trigger`, `reference_date`, `inputs_snapshot` (JSON), `overflow_summary` (JSON), `created_at` |
+| `study_tasks` | Scheduling Engine | Planned study/revision tasks | `id`, `schedule_version_id`, `exam_plan_id`, `session_id`, `exam_plan_subject_id`, `exam_plan_topic_id`, `task_type` (study/revision), `scheduled_date`, `planned_minutes`, `priority_snapshot`, `is_current` |
+| `study_task_events` | Progress Engine | Completion/missed/reopen history | `id`, `study_task_id`, `exam_plan_id`, `session_id`, `event_type`, `effective_at`, `metadata` (JSON) |
+| `readiness_snapshots` | Progress Engine | Readiness history | `id`, `exam_plan_id`, `session_id`, `score` (nullable when not available), `components` (JSON), `selected_coverage`, `syllabus_coverage`, `syllabus_version_refs` (JSON), `reference_date`, `computed_at` |
+| `analysis_runs` | AI Analysis Engine | PYQ/classification analysis runs | `id`, `scope_type`, `scope_ids` (JSON), `content_hash`, `prompt_version`, `provider`, `model`, `status`, `papers_used`, `papers_failed`, `token_usage` (JSON), `cost_estimate`, `started_at`, `completed_at`, `error_code` |
+| `pyq_questions` | AI Analysis Engine | Extracted questions | `id`, `pyq_paper_id`, `analysis_run_id`, `question_number`, `question_text`, `page_ref`, `marks` (optional), `extraction_confidence`, `provenance`, `review_status` |
+| `pyq_question_topics` | AI Analysis Engine | Question-to-canonical-topic mappings | `id`, `question_id`, `syllabus_topic_id` (nullable if unmapped), `mapping_label`, `confidence`, `provenance`, `accepted_status` |
+| `pyq_similarity_groups` | AI Analysis Engine | Suggested similar/recurring groups | `id`, `subject_id`, `analysis_run_id`, `label`, `confidence`, `provenance` |
+| `pyq_similarity_members` | AI Analysis Engine | Group membership | `id`, `group_id`, `question_id` |
+| `topic_pyq_signals` | AI Analysis Engine (deterministic computation) | Deterministic frequency/evidence per canonical topic | `id`, `syllabus_topic_id`, `subject_id`, `frequency_count`, `papers_count`, `window`, `latest_exam_year` (optional), `computed_at`, `provenance` (`deterministic_derived`) |
+| `topic_ai_insights` | AI Analysis Engine | AI estimates (difficulty/effort/importance) | `id`, `syllabus_topic_id`, `analysis_run_id`, `difficulty_estimate`, `estimated_minutes`, `importance_recommendation`, `confidence`, `provider`, `model`, `prompt_version`, `provenance` (`ai_estimate`) |
+| `ai_conversations` | Assistant service | Plan-scoped conversations | `id`, `exam_plan_id`, `session_id`, `created_at`, `updated_at` |
+| `ai_messages` | Assistant service | Conversation messages | `id`, `conversation_id`, `session_id`, `role`, `content`, `context_snapshot` (JSON, optional), `provenance`, `provider`, `model`, `tokens_in`, `tokens_out`, `created_at` |
+| `ai_usage_logs` | AI adapter / engines / assistant | AI operation usage/audit | `id`, `operation`, `engine_or_service`, `exam_plan_id` (optional), `session_id` (optional), `provider`, `model`, `tokens_in`, `tokens_out`, `latency_ms`, `status`, `error_code`, `estimated_cost`, `created_at` |
 
 ### 8.2 Relationships (logical)
 
-- A **program** has many **academic terms** and many **subjects** (directly or via terms, depending on final model).
-- An **academic term** belongs to a **program** and can have many **subjects**.
-- A **subject** has many **resources**, many **topics**, and many **pyq_papers**.
-- A **pyq_paper** has many **pyq_questions**; each question may have one or many **pyq_question_topics** mappings to **topics**.
-- A **pyq_similarity_group** belongs to a subject/analysis run and has many **pyq_similarity_members**, each referencing a question.
-- A **topic** may have one or many **topic_pyq_signals** (deterministic evidence) and one or many **topic_ai_insights** (AI estimates).
-- A **pyq_analysis_run** belongs to a subject, references analysed paper IDs, and can produce questions, similarity groups, and AI insights.
-- An **exam plan** has many **exam_plan_subjects**, **exam_plan_topics**, **study_tasks**, **readiness_snapshots**, **ai_conversations**, and **ai_usage_logs**.
-- An **exam_plan_subject** links a plan to a subject and stores the subject-specific **exam date**.
-- An **exam_plan_topic** links a plan to a topic/subject context and stores planning-specific effort/overrides and revision requirement.
-- A **study_task** belongs to a plan and is associated with a scheduled date, subject/topic context, task type (study/revision), and completion status.
-- A **readiness_snapshot** belongs to a plan and stores a deterministic score/components at a point in time.
-- An **ai_conversation** belongs to a plan and has many **ai_messages**; conversation data is plan-scoped.
-- An **ai_usage_log** records an AI operation's provider/model/token/latency/status/cost metadata and may reference a plan.
+- A **program** has many **academic terms** and **subjects**. A **subject** has many **syllabus_versions**.
+- A **syllabus_version** has many **syllabus_units**; a **syllabus_unit** has many **syllabus_topics** (canonical). A **syllabus_topic** may have many **topic_aliases**.
+- A **session** has one current **session_context** (or history) and many **personal_notes**, **exam_plans**, and session-scoped records.
+- A **discovery_run** has many **discovery_pages** and may register many **resources** and **pyq_papers** candidates.
+- A **resource** may have many **resource_classifications** (history) and may be linked to one **pyq_paper**. A **pyq_paper** belongs to a subject (applied mapping) and has many **pyq_questions**.
+- An **analysis_run** produces **pyq_questions**, **pyq_question_topics**, **pyq_similarity_groups/members**, **topic_ai_insights**, **topic_pyq_signals**, and may produce **resource_classifications**.
+- **pyq_question_topics** map questions to **syllabus_topics** (canonical). **topic_pyq_signals** and **topic_ai_insights** are keyed to **syllabus_topics**.
+- An **exam_plan** belongs to a **session**, references syllabus version(s), and has many **exam_plan_subjects**, **exam_plan_topics**, **schedule_versions**, **readiness_snapshots**, and **ai_conversations**.
+- A **schedule_version** has many **study_tasks**. **study_task_events** record progress against **study_tasks**. Progress and readiness are derived/persisted by the Progress Engine.
+- An **ai_conversation** has many **ai_messages** and is scoped to a plan and session.
 
 ### 8.3 Entity relationship diagram (Mermaid)
 
@@ -514,335 +538,261 @@ erDiagram
     PROGRAMS ||--o{ ACADEMIC_TERMS : has
     PROGRAMS ||--o{ SUBJECTS : includes
     ACADEMIC_TERMS ||--o{ SUBJECTS : groups
+    SUBJECTS ||--o{ SYLLABUS_VERSIONS : versions
+    SYLLABUS_VERSIONS ||--o{ SYLLABUS_UNITS : contains
+    SYLLABUS_UNITS ||--o{ SYLLABUS_TOPICS : contains
+    SYLLABUS_TOPICS ||--o{ TOPIC_ALIASES : maps
 
-    SUBJECTS ||--o{ RESOURCES : has
-    SUBJECTS ||--o{ TOPICS : has
-    SUBJECTS ||--o{ PYQ_PAPERS : has
-    SUBJECTS ||--o{ PYQ_ANALYSIS_RUNS : analyses
+    SESSIONS ||--o{ SESSION_CONTEXTS : has
+    SESSIONS ||--o{ PERSONAL_NOTES : uploads
+    SESSIONS ||--o{ EXAM_PLANS : owns
 
+    DISCOVERY_RUNS ||--o{ DISCOVERY_PAGES : visits
+    DISCOVERY_RUNS ||--o{ RESOURCES : discovers
+    RESOURCES ||--o{ RESOURCE_CLASSIFICATIONS : classified_by
+    RESOURCES ||--o| PYQ_PAPERS : may_be
     PYQ_PAPERS ||--o{ PYQ_QUESTIONS : contains
-    PYQ_ANALYSIS_RUNS ||--o{ PYQ_QUESTIONS : produces
-    PYQ_QUESTIONS ||--o{ PYQ_QUESTION_TOPICS : classified_as
-    TOPICS ||--o{ PYQ_QUESTION_TOPICS : receives
 
-    PYQ_ANALYSIS_RUNS ||--o{ PYQ_SIMILARITY_GROUPS : suggests
+    ANALYSIS_RUNS ||--o{ PYQ_QUESTIONS : extracts
+    PYQ_QUESTIONS ||--o{ PYQ_QUESTION_TOPICS : mapped_to
+    SYLLABUS_TOPICS ||--o{ PYQ_QUESTION_TOPICS : canonical_target
+    ANALYSIS_RUNS ||--o{ PYQ_SIMILARITY_GROUPS : suggests
     PYQ_SIMILARITY_GROUPS ||--o{ PYQ_SIMILARITY_MEMBERS : includes
     PYQ_QUESTIONS ||--o{ PYQ_SIMILARITY_MEMBERS : member
-
-    TOPICS ||--o{ TOPIC_PYQ_SIGNALS : evidenced_by
-    TOPICS ||--o{ TOPIC_AI_INSIGHTS : estimated_by
+    SYLLABUS_TOPICS ||--o{ TOPIC_PYQ_SIGNALS : evidenced
+    SYLLABUS_TOPICS ||--o{ TOPIC_AI_INSIGHTS : estimated
+    ANALYSIS_RUNS ||--o{ TOPIC_AI_INSIGHTS : produces
+    ANALYSIS_RUNS ||--o{ RESOURCE_CLASSIFICATIONS : proposes
 
     EXAM_PLANS ||--o{ EXAM_PLAN_SUBJECTS : includes
-    EXAM_PLANS ||--o{ EXAM_PLAN_TOPICS : includes
-    EXAM_PLANS ||--o{ STUDY_TASKS : generates
-    EXAM_PLANS ||--o{ READINESS_SNAPSHOTS : records
+    EXAM_PLANS ||--o{ EXAM_PLAN_TOPICS : selects
+    EXAM_PLANS ||--o{ SCHEDULE_VERSIONS : versions
+    SCHEDULE_VERSIONS ||--o{ STUDY_TASKS : allocates
+    STUDY_TASKS ||--o{ STUDY_TASK_EVENTS : tracked_by
+    EXAM_PLANS ||--o{ READINESS_SNAPSHOTS : reports
     EXAM_PLANS ||--o{ AI_CONVERSATIONS : has
-    EXAM_PLANS ||--o{ AI_USAGE_LOGS : logs
-
     AI_CONVERSATIONS ||--o{ AI_MESSAGES : contains
 
-    SUBJECTS ||--o{ EXAM_PLAN_SUBJECTS : planned_for
-    SUBJECTS ||--o{ EXAM_PLAN_TOPICS : planned_for
-    TOPICS ||--o{ EXAM_PLAN_TOPICS : referenced_by
-
-    EXAM_PLAN_SUBJECTS ||--o{ STUDY_TASKS : schedules
-    EXAM_PLAN_TOPICS ||--o{ STUDY_TASKS : schedules
-
-    PROGRAMS {
+    SESSIONS {
       string id PK
-      string name
-      string university
+      datetime created_at
+      datetime expires_at
     }
-    ACADEMIC_TERMS {
+    SYLLABUS_VERSIONS {
       string id PK
-      string program_id FK
-      string label
-      int sequence_no
+      string subject_id FK
+      string version_label
+      string source_ref
     }
-    SUBJECTS {
+    SYLLABUS_TOPICS {
       string id PK
-      string program_id FK
-      string academic_term_id FK
+      string syllabus_unit_id FK
+      string syllabus_version_id FK
       string name
-      string code
+      string normalized_name
+    }
+    DISCOVERY_RUNS {
+      string id PK
+      string status
+      datetime started_at
+      json summary
     }
     RESOURCES {
       string id PK
       string subject_id FK
       string type
-      string title
-      string source_name
-      string access_reference
+      string source_url
       string content_hash
+      json observed_labels
+      string status
     }
-    PYQ_PAPERS {
+    RESOURCE_CLASSIFICATIONS {
       string id PK
       string resource_id FK
-      string subject_id FK
-      int paper_year
-      string exam_session
-      string file_hash
-      string text_status
-      string analysis_status
-      string analysis_version
-    }
-    PYQ_ANALYSIS_RUNS {
-      string id PK
-      string subject_id FK
-      string content_hash
-      string prompt_version
-      string provider
-      string model
+      json observed
+      json proposed
+      float confidence
       string status
-      int papers_used
-      int papers_failed
-      json token_usage
-      float cost_estimate
     }
-    PYQ_QUESTIONS {
+    PERSONAL_NOTES {
       string id PK
-      string pyq_paper_id FK
-      string analysis_run_id FK
-      int question_number
-      string question_text
-      string page_ref
-      float extraction_confidence
-      string provenance
-      string review_status
-    }
-    PYQ_QUESTION_TOPICS {
-      string id PK
-      string question_id FK
-      string topic_id FK
-      float confidence
-      string provenance
-      string review_status
-    }
-    PYQ_SIMILARITY_GROUPS {
-      string id PK
-      string subject_id FK
-      string analysis_run_id FK
-      string label
-      float confidence
-      string provenance
-    }
-    PYQ_SIMILARITY_MEMBERS {
-      string id PK
-      string group_id FK
-      string question_id FK
-    }
-    TOPICS {
-      string id PK
-      string subject_id FK
-      string name
-      string source
-    }
-    TOPIC_PYQ_SIGNALS {
-      string id PK
-      string topic_id FK
-      int frequency_count
-      int papers_count
-      int latest_exam_year
-      string provenance
-    }
-    TOPIC_AI_INSIGHTS {
-      string id PK
-      string topic_id FK
-      string analysis_run_id FK
-      float difficulty_estimate
-      int estimated_minutes
-      float importance_recommendation
-      float confidence
-      string provider
-      string model
-      string prompt_version
-      string provenance
+      string session_id FK
+      string storage_path
+      string mime_type
+      int size_bytes
     }
     EXAM_PLANS {
       string id PK
+      string session_id FK
       string name
       float daily_study_hours
-      date start_date
-      float revision_ratio
     }
-    EXAM_PLAN_SUBJECTS {
+    SCHEDULE_VERSIONS {
       string id PK
       string exam_plan_id FK
-      string subject_id FK
-      date exam_date
-    }
-    EXAM_PLAN_TOPICS {
-      string id PK
-      string exam_plan_id FK
-      string topic_id FK
-      string subject_id FK
-      int estimated_minutes
-      boolean revision_required
+      int version_no
+      string trigger
+      json overflow_summary
     }
     STUDY_TASKS {
       string id PK
+      string schedule_version_id FK
       string exam_plan_id FK
-      string exam_plan_subject_id FK
-      string exam_plan_topic_id FK
-      string task_type
       date scheduled_date
+      string task_type
       int planned_minutes
-      string status
+    }
+    STUDY_TASK_EVENTS {
+      string id PK
+      string study_task_id FK
+      string event_type
+      datetime effective_at
     }
     READINESS_SNAPSHOTS {
       string id PK
       string exam_plan_id FK
       float score
       json components
-      int days_remaining
-      date reference_date
+      float syllabus_coverage
     }
-    AI_CONVERSATIONS {
+    ANALYSIS_RUNS {
       string id PK
-      string exam_plan_id FK
-      string created_at
-    }
-    AI_MESSAGES {
-      string id PK
-      string conversation_id FK
-      string role
-      string content
-      json context_snapshot
-      string provenance
-      string provider
-      string model
-      int tokens_in
-      int tokens_out
-    }
-    AI_USAGE_LOGS {
-      string id PK
-      string operation
-      string exam_plan_id FK
-      string provider
-      string model
-      int tokens_in
-      int tokens_out
-      int latency_ms
       string status
-      string error_code
-      float estimated_cost
+      string content_hash
+      string model
+    }
+    TOPIC_PYQ_SIGNALS {
+      string id PK
+      string syllabus_topic_id FK
+      int frequency_count
+      int papers_count
+      string window
     }
 ```
 
 ## 9. Separation of Responsibilities
 
 ### 9.1 Boundaries
-- **Presentation layer (Frontend/UI):** rendering, navigation, form interaction, user feedback states. No scraping, no direct DB access, no direct AI provider access, and no embedded scheduling/prioritisation/readiness algorithms beyond display formatting.
-- **Routing and API boundary (App Router + Route Handlers):** request/response handling, parameter parsing, input validation invocation, mapping service outcomes to HTTP/UI responses, and triggering asynchronous analysis/assistant operations.
-- **Domain/service layer:** reusable business logic and orchestration:
-  - Resource service: retrieval/filtering/categorisation rules
-  - Exam preparation service: plan workflows, progress updates, readiness/reschedule orchestration
-  - PYQ evidence & deterministic prioritisation: frequency-derived evidence and explainable priority computation
-  - Schedule generation: deterministic study/revision allocation and redistribution
-  - Readiness engine: deterministic score/components
-- **AI integration layer:** server-side AI analysis and assistant services plus a provider adapter. It converts validated application requests into provider calls, validates structured outputs, and returns candidate data. It does not own persistence, scheduling, progress, or verified academic data.
-- **Context building layer:** assembles bounded, plan-scoped context for the assistant from stored plan/analysis/progress/readiness data.
-- **Data access/integration layer:** Supabase/PostgreSQL queries and persistence operations.
-- **Collection/extraction layer (independent):** scraper service + Cheerio HTML extraction + PDF text extraction + ingestion validation for external resource collection/analysis preparation.
+- **Presentation layer (Frontend/UI):** rendering, navigation, onboarding, form interaction, upload selection, user feedback states. No discovery, no direct DB/storage access, no direct AI provider access, and no embedded scheduling/prioritisation/readiness algorithms beyond display formatting.
+- **Routing and API boundary (App Router + Route Handlers):** request/response handling, session resolution, parameter parsing, validation, orchestration of engine contracts/services, and status reads. **No** long-running discovery or multi-paper AI analysis in interactive requests.
+- **Shared services:** session/context, syllabus reads, resource reads, personal notes validation/storage mediation, validation, AI provider adapter, and assistant. The assistant reads published outputs and writes only conversation/usage records.
+- **Resource Discovery Engine:** compliant traversal, candidate registration, dedupe, inactive marking, coverage reporting. Owns discovery tables; no LLM.
+- **AI Analysis Engine:** PDF extraction, PYQ analysis, resource classification proposals, caching, validation, deterministic signal computation from accepted mappings. Owns analysis/classification tables; no schedule/progress mutation.
+- **Scheduling Engine:** deterministic prioritisation, study/revision allocation, recalculation, overflow, schedule versioning. Owns schedule tables; no AI, no progress mutation.
+- **Progress Engine:** completion/missed events, progress summaries, coverage/readiness computation and snapshots. Owns progress/readiness tables; no schedule generation, no AI.
+- **Data access/integration layer:** Supabase/PostgreSQL and Supabase Storage operations, scoped and aligned with ownership.
 
 ### 9.2 Dependency direction (intended)
-- UI → App Router/Route Handlers → Services → Data access → Supabase/PostgreSQL
-- AI Analysis Service → PDF extraction + Provider Adapter → External LLM; validated results → Data access
-- Assistant Service → Context Builder + Provider Adapter → External LLM; validated response → conversation storage
-- Scraper Service → Cheerio/PDF extraction + Data Validation → Data access → Supabase/PostgreSQL
-- Deterministic scheduling/readiness services must not import provider-specific AI code; they consume normalised, validated data.
-- Services may share validation/utilities but must not depend on React components or browser-only APIs.
+- UI → App Router/Route Handlers → Validation/Session → Shared services or Engine contracts → Data access → Supabase/PostgreSQL/Storage
+- Protected jobs → Discovery Engine or AI Analysis Engine → (Cheerio/PDF extraction, AI adapter as applicable) → Data access
+- AI Analysis Engine → PDF extraction + Provider Adapter → External LLM; validated results → owned tables
+- Assistant Service → Context Builder + Provider Adapter → External LLM; validated response → conversation/usage tables
+- Scheduling/Progress engines consume published, validated data; they must not import provider-specific AI code.
+- Engines may not write each other's owned tables.
 
 ### 9.3 AI/non-AI responsibility split
 
 | Concern | AI responsibility | Deterministic application responsibility |
 | --- | --- | --- |
-| Question extraction | Propose question text/topics from extracted PDF text | Validate/store evidence, retain source references, compute counts |
-| Topic importance | Suggest importance/difficulty/effort with confidence | Compute final priority ordering using documented rule |
+| Resource discovery | None | Traverse, register, dedupe, coverage reporting |
+| Resource classification | Propose type/program/semester/subject with confidence | Apply threshold/rules, review, preserve original labels, propagate accepted changes |
+| Question extraction | Propose question text/topics from extracted PDF text | Validate/store evidence, retain references, compute deterministic signals |
+| Topic mapping & importance | Suggest mappings/difficulty/effort/importance with confidence | Bind to canonical topics, compute final priority and verified frequency |
 | Similar questions | Suggest groups/patterns with evidence | Validate minimum evidence, label as AI-suggested, store provenance |
-| Schedule | Recommend priorities/strategies | Allocate tasks, respect hours/dates/blocks/revision, redistribute |
-| Progress | Explain/answer questions | Store states, compute completion/coverage/readiness |
-| Readiness | Explain components in natural language | Compute score, weights, and disclaimer |
-| Assistant | Generate contextual explanations | Enforce scope, ground in stored data, prevent mutations |
+| Schedule | None (no direct allocation) | Allocate tasks, respect hours/dates/blocks/revision, version and report overflow |
+| Progress & readiness | Explain in natural language (assistant) | Store events/states, compute coverage and readiness, persist snapshots |
+| Personal notes | None in MVP | Validate, store privately, serve session-scoped, exclude from AI |
 
 ## 10. Error Handling Strategy
 
 ### 10.1 Frontend/UI
-- Render explicit **loading**, **empty**, and **error** states for resource lists, plan views, and schedule/progress sections.
-- Show user-friendly validation messages for form/input issues (e.g., invalid dates, daily hours out of range).
-- Provide retry affordances for recoverable data-fetch failures where appropriate.
+- Render explicit **loading**, **empty**, and **error** states for onboarding, resource lists, discovery/analysis status, notes, plan views, schedules, progress, and readiness.
+- Distinguish "no results" from "not discovered yet", "pending review", and "coverage gap/failed run".
+- Show user-friendly validation messages for forms and uploads (invalid dates/hours, unsupported file type/size).
+- Provide retry affordances for recoverable failures where appropriate.
+- Never claim completeness, verified correctness, or mark prediction when data is partial/unavailable.
 
 ### 10.2 API Route Handlers (boundary)
-- Validate all incoming params/body/query before invoking services.
-- Return consistent error responses with:
-  - appropriate HTTP status codes (e.g., 400 validation, 404 not found, 500 unexpected)
-  - safe, user-understandable messages
-  - field-level details for validation failures when useful
-- Avoid leaking secrets, stack traces, or sensitive internal details to clients.
+- Resolve session and validate all incoming params/body/query/uploads before invoking services.
+- Enforce session scoping; cross-session identifiers must not return data.
+- Return consistent error responses with appropriate HTTP status codes, safe messages, and field-level details for validation failures.
+- Do not start discovery or multi-paper analysis runs in interactive handlers; return status/read operations instead.
+- Avoid leaking secrets, stack traces, storage paths, or sensitive internal details to clients.
 
-### 10.3 Domain/service layer
-- Enforce deterministic fallbacks for missing optional inputs (e.g., no PYQ frequency data → default importance baseline) instead of failing hard.
-- Protect existing valid state during recalculation failures (do not overwrite a valid saved schedule/progress on unexpected errors).
-- Detect impossible scheduling conditions (e.g., no remaining days, insufficient capacity) and return explicit overflow/at-risk outcomes.
+### 10.3 Engine and domain/service layer
+- **Discovery:** isolate per-item failures, persist partial success, record skips/reasons, enforce locks/idempotency, and never corrupt existing resources on failure.
+- **AI Analysis/Classification:** validate outputs before persistence; reject/quarantine invalid output; preserve prior valid analysis on failed reruns; mark dependent analysis stale on reclassification rather than silently reusing it.
+- **Scheduling:** apply deterministic fallbacks, produce feasible partial schedules with overflow/at-risk reporting, create new schedule versions, and never overwrite valid progress on failure.
+- **Progress:** persist events atomically where possible, compute readiness from stored state, and handle unavailable components/syllabus as `not available` (not zero) per rules.
+- **Notes:** reject invalid uploads before storage, avoid partial metadata/object creation, and keep storage failures isolated from core workflows.
 
-### 10.4 Scraper and ingestion workflows
-- Isolate scraper failures from frontend runtime paths.
-- Validate and reject malformed extracted records; do not corrupt existing valid data.
-- Log operational errors (fetch failures, parse/extraction issues, validation failures, dedupe conflicts) with enough context for debugging.
-- Stop or skip non-compliant/infeasible collection paths when access restrictions or feasibility checks fail.
+### 10.4 Protected jobs and ingestion workflows
+- Jobs must be lock-protected, idempotent, and resumable/re-runnable without duplicating data.
+- Log operational errors with sufficient context for debugging (without secrets or sensitive content).
+- Stop or skip non-compliant/infeasible collection paths when access restrictions are detected; report reasons in run summaries.
 
 ### 10.5 AI operations
-- Apply request timeouts, bounded retries with exponential backoff, and respect provider rate-limit responses (e.g., `Retry-After`). Never retry indefinitely.
-- Enforce output-token limits, concurrency limits, and usage/cost budgets; return an explicit unavailable/queued state when limits are reached.
-- Validate structured output before persistence. Invalid/partial JSON is rejected or quarantined; it must not overwrite valid analysis.
-- Mark papers `unreadable`/`partial`/`failed` explicitly and continue with readable papers.
-- If AI is unavailable, fall back to stored/manual data; deterministic scheduling, progress, and readiness must remain usable.
-- A failed re-analysis or assistant call must preserve prior valid analysis/schedule/progress and expose a safe retry path.
-- Treat PDF/PYQ text as untrusted input; delimit it in prompts and resist instruction injection from document content.
+- Apply request timeouts, bounded retries with exponential backoff, and respect provider rate-limit responses. Never retry indefinitely.
+- Enforce output-token limits, concurrency limits, and usage/cost budgets; return an explicit unavailable/limited state when exceeded.
+- Validate structured output before persistence. Invalid/partial JSON must not overwrite valid analysis or classifications.
+- Mark papers `unreadable`/`partial`/`failed` explicitly and continue with readable papers where possible.
+- If AI is unavailable, deterministic planning, progress, and readiness remain usable with stored/manual/syllabus data and clear fallback labelling.
+- A failed assistant call must preserve deterministic plan access and expose a safe retry path.
+- Treat PDF/PYQ text and discovered content as untrusted input; delimit it in prompts and resist instruction injection.
 
-### 10.6 Database/integration layer
-- Handle connection/query failures gracefully and surface actionable service-level errors.
-- Use transactional/atomic operations where appropriate for multi-step writes (e.g., plan + related records, schedule regeneration, analysis results + deterministic signals) during implementation.
-- Preserve data integrity with schema constraints (foreign keys, enums/checks, uniqueness where applicable) as defined in database design.
+### 10.6 Database/storage integration layer
+- Handle connection/query/storage failures gracefully and surface actionable service-level errors.
+- Use transactional/atomic operations where appropriate for multi-step writes (e.g., plan + related records, schedule version + tasks, classification decision + propagation flags, note metadata + object consistency).
+- Preserve data integrity with schema constraints (foreign keys, enums/checks, uniqueness, session scoping) and engine-ownership conventions.
 
 ## 11. Security, Compliance, and Operational Notes
 
 - Store Supabase, AI provider, and other secrets in environment variables; never commit secrets.
 - AI API keys are **server-only**; the browser must never call the provider directly or receive the key.
-- Validate all untrusted inputs (user input, request payloads, scraped content-derived records, AI outputs).
-- Treat PDF/PYQ text as untrusted data for prompt-injection purposes; delimit source content and ignore embedded instructions.
-- Minimise data sent to AI providers; do not include secrets or unrelated personal data. Confirm copyright/data-processing constraints before production use of PYQ content.
-- Scraper must comply with E-next access constraints and must not bypass authentication, CAPTCHAs, paywalls, or other protections.
-- Prefer server-side execution for privileged operations and sensitive integrations.
-- Log AI usage/error metadata without logging full sensitive prompts or credentials.
+- Use a server-issued, anonymous session identifier (HTTP-only cookie or equivalent). Scope all session-owned data (context, plans, progress, notes, conversations) to the session.
+- Validate all untrusted inputs (user input, request payloads, uploads, discovered content-derived records, AI outputs).
+- Treat PDF/PYQ/discovered text as untrusted data for prompt-injection purposes; delimit source content and ignore embedded instructions.
+- **Personal notes:** store only in a private bucket, validate type/size, use randomised paths, mediate access server-side, exclude from AI prompts/context in MVP, and state that malware scanning is out of MVP scope.
+- **Discovery:** comply with robots/terms, rate limits, and access constraints. Do not bypass authentication, CAPTCHAs, paywalls, or other protections. Discovery runs only via protected operator/job invocation.
+- **Third-party resources:** link-only by default. Mirroring/hosting third-party PDFs requires separate approval and legal review.
+- Minimise data sent to AI providers; do not include secrets, personal notes, or unrelated personal data. Confirm copyright/data-processing constraints before production use of PYQ content.
+- Log AI usage/error metadata and engine run summaries without logging secrets, full sensitive prompts, or personal-note contents.
 
 ## 12. Architectural Decisions, Assumptions, and Unresolved Questions
 
 ### Documented decisions
 - Use a **single Next.js App Router application** for frontend and backend (Route Handlers) in MVP.
-- Keep **scraper/extraction independent** from frontend and from runtime resource browsing.
-- Implement **prioritisation ordering, scheduling/rescheduling, progress, and readiness as deterministic server-side domain logic**.
-- Use **one configurable API-based LLM provider** initially through a server-side provider-independent adapter.
-- **AI handles understanding/recommendations; deterministic logic handles calculations, allocation, progress, and data consistency.**
-- Persist AI analysis with provenance/confidence and cache it by content hash + prompt/analysis version + model.
-- Use **Supabase/PostgreSQL** as the persistence layer for MVP data.
+- Organise backend behaviour into **four independent engines** — **Resource Discovery, AI Analysis, Scheduling, Progress** — with explicit ownership/contracts and no cross-engine writes.
+- Use an **anonymous, server-issued session** (no full accounts) for MVP identity and data scoping.
+- Use the **official syllabus** as a read-only, versioned master reference (subjects → units → canonical topics) for selection, mapping, and coverage.
+- Run **discovery and AI analysis** through a protected CLI/script execution model; no queue/worker in MVP. Interactive requests read status/results.
+- **AI handles understanding/recommendations; deterministic logic handles calculations, allocation, progress, and data consistency.** Deterministic engines must work without live AI.
+- **Resource classification is AI-assisted, not AI-authoritative:** proposals carry confidence/provenance, high-confidence may be auto-applied by documented threshold, low-confidence/conflicts require review, and original source labels are preserved.
+- **Personal notes** are optional, session-private, stored in Supabase Storage (private bucket) only, and excluded from AI in MVP.
+- Persist AI analysis/classification with provenance/confidence and cache by content hash + prompt/analysis version + model (and scope/config as relevant).
+- Third-party resources are **link-only** by default; mirroring requires separate approval.
+- Use **Supabase/PostgreSQL** as the persistence layer and **Node.js built-in test runner** for deterministic engine/contract tests.
 
 ### Assumptions
-- Built-in Node.js/Next.js `fetch` (runtime capability) is sufficient for permitted server-side HTTP retrieval (including AI provider calls and collection workflows), avoiding extra HTTP client dependencies.
-- MVP can operate with curated/seeded resource and PYQ-derived data when live scraping is unavailable.
+- Built-in Node.js/Next.js `fetch` is sufficient for permitted server-side HTTP retrieval and AI provider calls.
+- A curated, versioned official syllabus for BSc CS and BSc IT can be supplied.
+- E-next has at least some statically renderable, compliantly discoverable sections; curated/link-list fallback is acceptable when not.
 - At least some PYQ PDFs are text-extractable; unreadable/scanned papers are detected and reported.
 - The selected AI provider supports sufficiently reliable structured JSON output and acceptable latency/cost for MVP usage.
 - Sending PYQ text/plan context to the selected provider is legally/permission-wise acceptable, subject to review.
-- MVP persistence can proceed without full authentication, using a simple plan/data access approach to be finalised during implementation.
+- Supabase Storage can be enabled for session-private personal notes under the approved scope.
 
 ### Unresolved questions
-- **E-next feasibility:** page structure stability, dynamic rendering requirements, and compliant access constraints.
-- **PYQ granularity:** availability of topic-level mappings/frequency signals suitable for deterministic prioritisation.
-- **PDF extraction:** which library/approach is approved, and how reliably text-based vs scanned papers are distinguished.
+- **E-next feasibility:** actual page structure, dynamic rendering, robots/terms constraints, and how much is compliantly discoverable.
+- **Syllabus source:** official source/version and unit/topic granularity/normalisation.
+- **PDF extraction:** which library/approach is approved and how reliably text-based vs scanned papers are distinguished.
 - **AI provider/model:** initial provider, model, token/rate/cost budgets, and structured-output reliability.
-- **AI evaluation:** acceptable thresholds for question extraction, topic classification, and similar-question grouping.
-- **Copyright/privacy:** whether sending extracted PYQ text to an external LLM is permitted and what minimisation/redaction is required.
-- **Analysis triggering:** whether students can trigger analysis directly or whether it is an authorised/maintenance action, and how cost abuse is controlled.
-- **Data ownership model:** whether plans/tasks/conversations need user/session scoping in MVP deployment contexts.
-- **File hosting/reference strategy:** external URLs vs managed storage for PDFs/resources, within approved stack constraints and future approvals if needed.
-- **Scheduling unit standard:** fixed time blocks vs variable durations (minutes/hours) and UI representation.
+- **Classification threshold and review:** confidence threshold for auto-apply and operator review workflow.
+- **AI evaluation:** acceptable thresholds for question extraction, topic mapping, resource classification, and similar-question grouping.
+- **Copyright/privacy:** whether sending extracted PYQ text to an external LLM is permitted, and whether mirroring third-party files is allowed.
+- **Analysis triggering and cost control:** maintenance-only vs student-triggerable analysis and abuse controls.
+- **Frequency window:** default 10-year rolling window vs all available papers.
+- **Exam model:** multiple components per subject and same-day handling details.
+- **Session/retention:** session expiry, note/conversation retention, and deletion policy.
+- **Readiness weights:** validation of default weights and presentation details (must never be a mark prediction).
+

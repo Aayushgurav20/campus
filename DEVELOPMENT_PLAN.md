@@ -7,36 +7,40 @@ This document defines a practical, incremental development roadmap for the Campu
 - `PROJECT.md` (scope, modules, decisions)
 - `REQUIREMENTS.md` (functional/non-functional requirements and acceptance criteria)
 - `TECH_STACK.md` (approved technologies and conventions)
-- `ARCHITECTURE.md` (component boundaries, data flows, entities)
+- `ARCHITECTURE.md` (four-engine architecture, contracts, data flows, entities)
 
-**Planning principle:** deliver value incrementally, validate assumptions early (especially E-next scraping, PYQ/PDF quality, and AI provider behaviour), and avoid building the entire application in one go. Build the deterministic planner before layering AI on top, so AI enriches the system rather than becoming a dependency.
+**Planning principle:** deliver value incrementally, validate assumptions early (especially E-next discovery feasibility, official syllabus availability, PYQ/PDF quality, and AI provider behaviour), and keep the four engines independent. Build deterministic engines (Scheduling, Progress) so they work without live AI; use AI for understanding and recommendations only.
 
 ## 2. Global Delivery Rules
 
-- Follow the approved stack only (Next.js, React, JavaScript, App Router, Tailwind CSS, shadcn/ui, Lucide React, Route Handlers, Node.js, Cheerio, Supabase, PostgreSQL, Git/GitHub) plus the approved AI integration and PDF text-extraction capability documented in `TECH_STACK.md`.
-- Do not introduce TypeScript or additional technologies without clear reason and explicit approval. Do not add an AI orchestration framework unless a documented blocker makes direct HTTP integration impractical.
+- Follow the approved stack only (Next.js, React, JavaScript, App Router, Tailwind CSS, shadcn/ui, Lucide React, Route Handlers, Node.js, Cheerio, Supabase/PostgreSQL, Supabase Storage for personal notes only, Git/GitHub) plus the approved AI integration and PDF text-extraction capability documented in `TECH_STACK.md`.
+- Do not introduce TypeScript or additional technologies (frameworks, ORMs, state libraries, AI orchestration frameworks, vector DBs, queue/worker platforms, browser automation) without clear reason and explicit approval.
 - Keep business logic separate from presentation; prefer Server Components and use Client Components only when necessary.
+- **Engine separation principle:** Resource Discovery, AI Analysis, Scheduling, and Progress are independent engines with owned tables/contracts. No engine writes another engine's owned tables.
 - **AI separation principle:** AI handles understanding and recommendations; deterministic application logic handles calculations, scheduling, progress, readiness, and data consistency.
-- Implement prioritisation ordering, scheduling, readiness, and rescheduling as deterministic, explainable logic. These must work when AI is unavailable.
-- AI must never invent frequency statistics. Frequencies are computed from actual stored papers; AI estimates are labelled with provenance/confidence.
-- Keep scraper/extraction workflows independent of frontend components. Cheerio is for HTML only; PDFs require the approved text-extraction approach.
-- Validate inputs/outputs at boundaries and before persistence, including all AI JSON responses.
-- Keep AI keys server-only; never expose provider credentials to the browser.
-- Cache/reuse AI analysis for unchanged papers to control cost and latency.
+- Deterministic prioritisation, scheduling, progress, and readiness must work when AI is unavailable.
+- AI must never invent frequency statistics. Frequencies are computed from actual stored/accepted mappings; AI estimates are labelled with provenance/confidence.
+- Discovery and AI analysis run via the **protected CLI/script execution model** (idempotent, lock-protected, status-reporting). Interactive Route Handlers must not run crawls or multi-paper AI analysis.
+- Cheerio is for HTML only; PDFs require the approved text-extraction approach. Do not use Cheerio to parse PDFs.
+- Validate inputs/outputs at boundaries and before persistence, including uploads, discovered records, and all AI JSON responses.
+- Keep AI keys server-only; never expose provider credentials to the browser. Do not send personal notes to AI in MVP.
+- Cache/reuse AI analysis for unchanged inputs to control cost and latency.
 - Document decisions separately from assumptions and unresolved questions as implementation progresses.
 
 ## 3. Phase Overview
 
 | Phase | Name | Primary outcome |
 | --- | --- | --- |
-| 1 | Project foundation and configuration | Runnable Next.js JS foundation, module boundaries, and AI/PDF configuration scaffolding |
-| 2 | Database design and Supabase integration | Schema/access patterns for resources, PYQ evidence, plans, progress, readiness, and AI audit data |
-| 3 | Resources module | Academic navigation and subject-wise resource browsing from stored data |
-| 4 | E-next scraper and resource collection | Feasibility investigation and compliant ingestion/registration of resources and PYQ PDFs (if feasible) |
-| 5 | Exam preparation module and AI integration foundation | Plan creation, topics, countdowns, and a safe provider-independent AI adapter |
-| 6 | AI-powered PYQ analysis, prioritisation and schedule generation | Provenance-aware PYQ analysis, deterministic priority ordering, and revision-aware schedules |
-| 7 | Progress, readiness, adaptive scheduling and follow-up assistant | Completion tracking, readiness indicator, adaptive rescheduling, and contextual assistant |
-| 8 | Testing, optimisation and deployment preparation | Verified MVP quality, AI evaluation/failure testing, performance checks, and deployment prep |
+| 1 | Project foundation and configuration | Runnable Next.js JS foundation, module/engine boundaries, env/config scaffolding, approval gates recorded |
+| 2 | Database design and Supabase integration | Schema/access patterns for catalog, syllabus, sessions, discovery, classification, notes, plans, analysis, scheduling, progress, and AI audit data |
+| 3 | Syllabus master data and onboarding | Versioned read-only syllabus, canonical topics/aliases, anonymous session, program/semester/subject/topic selection |
+| 4 | Resource Discovery Engine | Feasibility-checked, compliant protected discovery job with dedupe, inactive marking, and coverage reporting |
+| 5 | Resource classification and personal notes | AI-assisted classification/review workflow, BSc CS/BSc IT conflict handling, and session-private note upload/storage |
+| 6 | Resources module UI | Academic navigation and subject-wise resource browsing from stored/published data with provenance and status states |
+| 7 | Exam preparation foundation and AI adapter | Plan creation (syllabus-bound), exam dates/hours/topics, countdowns, and provider-independent AI adapter foundation |
+| 8 | AI Analysis and Scheduling engines | Validated PYQ analysis, deterministic signals, canonical mappings, and deterministic revision-aware schedule generation/versioning |
+| 9 | Progress, readiness, and assistant | Progress events, missed handling, readiness snapshots, adaptive rescheduling, and plan-scoped contextual assistant |
+| 10 | Testing, hardening, and deployment preparation | Engine/contract verification, AI evaluation, failure/storage/session hardening, and deployment prep |
 
 ## 4. Detailed Phase Plan
 
@@ -44,404 +48,418 @@ This document defines a practical, incremental development roadmap for the Campu
 
 #### Objectives
 - Establish a clean, maintainable project foundation using the approved stack and conventions.
-- Prepare the repository structure for modular development (UI, API, services, validation, data access).
-- Ensure environment/configuration practices are in place before feature implementation.
+- Prepare repository structure for UI, Route Handlers, shared services, four engines, validation, and data access.
+- Record approval gates and environment/configuration practices before feature implementation.
 
 #### Tasks
 - Initialise/configure Next.js App Router project in **JavaScript** (no TypeScript).
 - Configure Tailwind CSS and base styling conventions.
-- Set up shadcn/ui usage approach and add only minimal foundational UI primitives needed later (incrementally).
+- Set up shadcn/ui usage approach and add only minimal foundational UI primitives incrementally.
 - Add Lucide React usage convention for icons.
-- Create baseline folder/module boundaries aligned with architecture (e.g., UI components, server services, validation, data access/integration, AI adapter/services placeholders, scraper module placeholder).
-- Configure environment variable handling for Supabase and AI provider credentials/secrets (without committing secrets), including placeholders for provider/model/timeout/token/budget settings.
-- Document the required PDF text-extraction decision and approval gate; do not install a library until approved.
-- Establish the rule that AI keys are server-only and AI calls go through the adapter boundary.
-- Set up linting/formatting/basic scripts only if they do not violate stack constraints (and document choices).
+- Create baseline folder/module boundaries aligned with architecture (UI, route handlers, shared services, `engines/discovery`, `engines/analysis`, `engines/scheduling`, `engines/progress`, validation, data access, jobs/scripts placeholders).
+- Configure environment variable handling for Supabase, Supabase Storage, and AI provider settings (without committing secrets): provider/model/key, timeout, token/budget limits, storage bucket/config names.
+- Document the required PDF text-extraction decision and approval gate; **do not install** a library until approved.
+- Establish server-only AI key handling and the protected CLI/script execution model for discovery and analysis.
+- Set up basic scripts (dev/build/lint/test if chosen) only if they do not violate stack constraints; prefer Node.js built-in test runner convention.
 - Establish Git/GitHub workflow practices for incremental commits and documentation updates.
 
 #### Expected output
 - A runnable Next.js application skeleton (App Router) with JavaScript-only source.
-- Baseline styling and UI component foundation.
-- Documented/implemented project structure supporting separation of concerns, including AI provider/PDF boundaries.
-- Environment variable template/guidance (without secrets) for local setup, including AI configuration names.
-- A recorded PDF-extraction decision/approval gate.
+- Baseline styling/UI foundation and documented project structure with engine boundaries.
+- Environment variable template/guidance (without secrets), including AI and storage placeholders.
+- Recorded PDF-extraction and AI-provider approval gates.
 
 #### Dependencies
 - Approved pre-development documentation (`PROJECT.md`, `REQUIREMENTS.md`, `TECH_STACK.md`, `ARCHITECTURE.md`).
 - Access to repository and local development environment.
-- Confirmation of the initial AI provider (or a documented placeholder decision).
 
 #### Completion criteria
-- App runs locally using the approved stack.
-- No TypeScript configuration/files introduced.
-- Folder structure clearly separates presentation, route handlers/API boundaries, services/domain logic, AI integration, and data/collection integrations.
-- Environment variable handling approach is documented and excludes secrets from version control.
-- No AI framework or PDF library installed without explicit approval.
-- AI key handling is documented as server-only.
+- App runs locally using the approved stack; no TypeScript introduced.
+- Folder structure clearly separates presentation, route handlers, shared services, engines, jobs, validation, and data/storage access.
+- No AI framework, queue/worker, browser automation, or PDF library installed without approval.
+- Secrets handling and server-only AI key rule are documented.
 
 ---
 
 ### Phase 2: Database design and Supabase integration
 
 #### Objectives
-- Translate the proposed architecture/data model into a concrete MVP database design.
-- Integrate Supabase/PostgreSQL access patterns safely and consistently.
-- Enable persistence for Resources and Exam Preparation data.
+- Translate the proposed architecture into a concrete MVP database/storage design.
+- Integrate Supabase/PostgreSQL and Supabase Storage access patterns safely.
+- Encode engine ownership, session scoping, syllabus versioning, and provenance.
 
 #### Tasks
-- Finalise MVP entities, fields, relationships, constraints, and indexes based on `ARCHITECTURE.md` and `REQUIREMENTS.md`.
-- Design tables for academic catalog/resources and exam-planning data (plans, plan subjects, topics/signals, tasks/progress), with minimal necessary complexity.
-- Design PYQ analysis tables: papers, questions, question-topic mappings, similarity groups/members, deterministic signals, AI insights, and analysis runs.
-- Design provenance/confidence fields and status enums (including `unreadable`/`partial`/`failed` analysis states).
-- Design AI audit/conversation tables: plan-scoped conversations/messages, usage logs, and readiness snapshots.
-- Define cache/reuse keys (paper content hash + prompt/analysis version + model) and uniqueness rules.
-- Implement Supabase project integration and server-side data access utilities/modules.
-- Define and document key usage boundaries (server-side preferred for privileged operations; no secret exposure).
-- Create seed/fixture strategy for BSc CS/BSc IT sample catalog, resource records, and a small PYQ analysis fixture (to support MVP without scraping/AI dependency).
-- Implement basic query patterns for resource retrieval, analysis retrieval, and plan/task persistence.
-- Validate schema decisions against deterministic scheduling, readiness, and progress-tracking needs.
+- Finalise MVP entities, fields, relationships, constraints, indexes, and enums based on `ARCHITECTURE.md` and `REQUIREMENTS.md`.
+- Design catalog/syllabus tables: programs, academic terms, subjects, syllabus versions/units/topics (canonical), topic aliases.
+- Design session tables: sessions and session context (onboarding selections), with expiry/retention hooks as decided.
+- Design discovery tables: discovery runs/pages, resources (observed + applied fields), pyq_papers candidates, status/inactive markers.
+- Design classification tables: resource_classifications with history, confidence, provenance, review status, original-label preservation.
+- Design personal notes metadata table and private-storage path conventions (session-scoped, non-public).
+- Design planning tables: exam plans (session-bound, syllabus-version-bound), plan subjects, plan topics (canonical/manual), schedule versions, study tasks.
+- Design progress/readiness tables: study task events, readiness snapshots.
+- Design analysis tables: analysis runs, pyq questions, question-topic mappings, similarity groups/members, topic PYQ signals, topic AI insights.
+- Design AI audit/conversation tables: conversations/messages (plan/session-scoped), usage logs.
+- Define cache/reuse keys, uniqueness/dedup rules, and provenance/status enums.
+- Implement Supabase project integration and server-side data access utilities/modules; implement storage client/config for private notes bucket.
+- Document key usage boundaries and session-scoping conventions.
+- Create seed/fixture strategy for BSc CS/BSc IT catalog, sample syllabus, sample resources/PYQ metadata, and a small analysis/schedule fixture.
 
 #### Expected output
-- Concrete database schema/migration definitions (or documented SQL/schema artifacts) for MVP.
-- Working Supabase/PostgreSQL connectivity from server-side application code.
-- Seed/sample data approach enabling Resources and Exam Prep (including analysis display) development/testing.
-- Documented data-access conventions, provenance fields, and cache keys.
+- Concrete schema/migration definitions (or documented SQL/schema artifacts) for MVP.
+- Working Supabase/PostgreSQL and Storage connectivity from server-side code.
+- Seed/sample data approach enabling syllabus, onboarding, resources, and exam-prep development without live discovery/AI.
+- Documented ownership/provenance/scoping conventions.
 
 #### Dependencies
 - Phase 1 completed.
-- Supabase project availability and credentials (environment variables).
-- Confirmed MVP assumptions for identifiers/ownership where possible (or temporary documented approach).
+- Supabase project availability, DB credentials, and (for later note tests) storage bucket/provisioning plan.
 
 #### Completion criteria
-- Application can perform basic read/write operations against Supabase/PostgreSQL for MVP entities.
-- Schema supports academic navigation, resource categorisation, PYQ evidence/provenance, plan storage, topics, study/revision tasks, progress, readiness snapshots, conversations, and AI usage logs.
-- Seed/sample data can populate enough records to exercise the Resources Module and display a sample analysis without calling AI.
-- No secrets committed; environment configuration documented.
+- Application can perform basic scoped read/write operations for MVP entities.
+- Schema supports syllabus versioning, sessions, discovery/classification, notes metadata, plans/schedule versions, task events/readiness, analysis evidence, conversations, and AI usage logs.
+- Seed/sample data can exercise core flows without calling AI or E-next.
+- No secrets committed; environment/storage configuration documented.
 
 ---
 
-### Phase 3: Resources module
+### Phase 3: Syllabus master data and onboarding
 
 #### Objectives
-- Deliver the Resources Module MVP user experience using stored data.
-- Enable academic navigation and subject-wise access to PYQs and study materials.
-- Ensure the module functions independently of live scraping.
+- Provide the official syllabus as the read-only master topic reference.
+- Implement anonymous session onboarding and academic context selection.
 
 #### Tasks
-- Implement Resources Module routes/pages and navigation flow (Program → Year/Semester → Subject) for BSc CS and BSc IT.
-- Implement server-side/resource service query logic for subjects and resources by academic context.
-- Implement Route Handlers (if needed) for client-driven resource retrieval interactions.
-- Build reusable UI components for navigation, resource lists/cards, type labels, metadata display, and empty/loading/error states.
-- Implement resource categorisation and display for PYQs and study materials/downloadable PDFs.
-- Implement safe access actions for stored resource references (open/download/link handling as applicable).
-- Validate query inputs and handle missing/invalid resource references gracefully.
-- Use seeded/curated data to verify end-to-end browsing and retrieval.
+- Implement syllabus seeding/maintenance path for versioned subjects → units → canonical topics and aliases.
+- Implement syllabus read services/queries and Route Handlers for program/semester/subject/unit/topic navigation.
+- Implement server-issued anonymous session creation/resolution and secure persistence.
+- Implement onboarding UI/flow: select program (BSc CS/BSc IT) and semester; persist and restore session context.
+- Implement subject and individual canonical topic selection UI (by unit/subject), with persistence and reuse for planning.
+- Enforce session scoping and read-only syllabus behaviour; prevent cross-session access.
+- Handle missing/unavailable syllabus state explicitly.
 
 #### Expected output
-- Functional Resources Module UI for BSc CS and BSc IT academic navigation.
-- Subject-wise resource listings with metadata and type distinction.
-- Read-only MVP resource access experience backed by database records.
+- Versioned syllabus data available for supported program/semester contexts (seeded).
+- Working onboarding and academic context selection persisted per session.
+- Canonical topic selection ready for plan creation and coverage calculations.
 
 #### Dependencies
 - Phase 1 and Phase 2 completed.
-- Seed/sample resource data available in PostgreSQL.
+- Seeded syllabus data (or a documented temporary fixture with clear source/version labels).
 
 #### Completion criteria
-- User can browse BSc CS/BSc IT to a subject and view categorised resources from stored data.
-- Resource listings show required metadata and handle empty/unavailable states correctly.
-- Module works without any scraper execution and without frontend scraping.
-- Validation and user-safe error handling are in place for resource queries/access flows.
+- Student can select program/semester and subjects/topics without an account; selection persists across reloads in the same session.
+- Syllabus is read-only, versioned, and exposes canonical topics/units.
+- Session data does not leak across sessions.
 
 ---
 
-### Phase 4: E-next scraper and resource collection
+### Phase 4: Resource Discovery Engine
 
 #### Objectives
-- Investigate E-next feasibility and implement a compliant, isolated collection workflow if feasible.
-- Enable ingestion of resource metadata/references into existing storage structures without coupling to frontend.
-- Preserve Resources Module stability regardless of scraping outcomes.
+- Investigate E-next feasibility and implement a compliant, isolated discovery workflow if feasible.
+- Register notes/PYQ candidates with dedupe, inactive marking, and explicit coverage reporting.
+- Keep discovery independent of frontend and LLM.
 
 #### Tasks
-- **Investigation (mandatory first):** analyse E-next website structure, content availability, access restrictions, and scraping feasibility (including whether content is static or dynamically rendered).
-- Document findings, constraints, and a go/no-go decision for automated collection; do not proceed with non-compliant approaches.
-- If feasible, implement scraper service modules (server-side/controlled context) separate from UI components.
-- Use built-in runtime HTTP capabilities for permitted retrieval and Cheerio for HTML parsing/extraction. **Do not use Cheerio to parse PDFs.**
-- Implement extraction/normalisation mapping to resource schema fields (program/term/subject/type/title/reference/source).
-- Register collected/curated **PYQ PDFs** with paper metadata, source, content hash/file identity, and initial readability/analysis status (`pending`).
-- Keep scraper/collection decoupled from AI analysis: collection registers candidates; it does not invoke the LLM.
-- Implement ingestion validation, rejection/quarantine logging for invalid records, and deduplication/upsert rules where feasible.
-- Implement operational execution path (script/controlled trigger) and ingestion run reporting/logging (as applicable).
-- Integrate collected records into database for Resources Module retrieval; verify idempotent/safe re-runs where possible.
+- **Investigation (mandatory first):** analyse E-next structure, static vs dynamic rendering, content availability, robots/terms, rate limits, and compliant access constraints. Document go/no-go and fallback.
+- If feasible (static/permitted sections), implement the Discovery Engine as a protected CLI/script job:
+  - load seeds/config/scope and acquire run lock;
+  - traverse configured sections and pagination within limits;
+  - fetch permitted pages and extract candidates with Cheerio (HTML only);
+  - normalise observed metadata (URL, section context, observed type/labels);
+  - validate, dedupe (URL/hash), upsert resources/PYQ candidates, and mark missing items inactive;
+  - persist discovery runs/pages and per-item outcomes;
+  - produce machine-readable and human-readable coverage summaries.
+- If not feasible, implement/document curated/link-list import fallback producing the same published resource records/status fields where possible.
+- Ensure no LLM calls, no UI-triggered runs, and no bypass of access controls.
 
 #### Expected output
 - Documented E-next feasibility investigation and compliance constraints.
-- If feasible: working, isolated scraper/extraction/validation/ingestion workflow and stored collected records.
-- Registered PYQ paper candidates ready for the (separate) PDF/AI analysis pipeline.
-- If not feasible: documented blockers and fallback reliance on curated/seeded/manual data processes.
+- If feasible: working protected discovery job with idempotent runs and coverage reporting.
+- If not feasible: documented blockers and operational fallback path.
+- Stored discovery outputs consumable by classification and Resources UI.
 
 #### Dependencies
-- Phase 1 and Phase 2 completed (module structure, DB schema/access).
-- Phase 3 recommended (to validate end-to-end visibility of ingested records), but scraper logic must remain independent.
-- Access to inspect E-next publicly reachable content within permitted constraints.
+- Phase 1 and Phase 2 completed (engine structure, schema/access).
+- Phase 3 helpful for subject/syllabus context mapping but discovery must remain operable as a job.
+- Permitted access to inspect/reach relevant E-next sections.
 
 #### Completion criteria
 - Feasibility investigation is documented with explicit decisions/assumptions/unresolved issues.
-- No implementation bypasses authentication, access controls, or site restrictions.
-- Scraper (if implemented) runs independently of frontend and stores only validated records.
-- PYQ PDFs are registered with sufficient metadata/hash/status for later analysis, without any AI call in the collection path.
-- Resources Module continues to function using stored data regardless of scraper success/failure.
+- Discovery runs only via protected job invocation, is lock-protected and idempotent, and never calls the LLM.
+- Run summaries report attempted/found/updated/unchanged/failed/skipped and reasons.
+- "No results" is distinguishable from "not discovered yet" in stored status/reporting.
 
 ---
 
-### Phase 5: Exam preparation module and AI integration foundation
+### Phase 5: Resource classification and personal notes
 
 #### Objectives
-- Deliver core exam plan setup and management workflows.
-- Capture inputs required for deterministic prioritisation and scheduling (subjects, dates, daily hours, topics).
-- Establish a safe, provider-independent AI adapter boundary before analysis/assistant features are built.
-- Ensure the module works when AI is disabled or unavailable.
+- Classify discovered resources with AI assistance, confidence/provenance, review handling, and original-label preservation.
+- Detect and surface BSc CS / BSc IT mis-categorisations.
+- Implement optional, session-private personal notes upload/storage (excluded from AI).
 
 #### Tasks
-- Implement Exam Preparation routes/pages and reusable UI components (plan forms, subject/date inputs, topic entry/list, status views).
-- Implement Route Handlers and exam preparation service methods for plan CRUD (MVP scope), subject-date mapping, and topic management.
-- Implement validation rules for plan name, subject selection, exam dates, and daily study hours.
-- Implement exam countdown calculation and display logic (deterministic, reference-date based) per requirements.
-- Implement persistence and retrieval of plans, plan subjects, and topics in Supabase/PostgreSQL.
-- Support manual topic entry as the baseline; leave import-from-analysis integration for Phase 6.
-- Implement the server-side AI provider adapter interface and one provider implementation using built-in runtime HTTP capabilities:
-  - environment-driven provider/model/key configuration;
-  - request timeouts, bounded retries/backoff, rate-limit/error mapping;
-  - structured JSON request/parse behaviour;
+- Implement AI Analysis Engine support for **resource classification** (separate from PYQ analysis):
+  - collect deterministic evidence and optional AI proposal via provider adapter (or stubbed/fixture mode until provider approved);
+  - store classification records with observed/proposed values, confidence, provenance, threshold decision;
+  - auto-apply only when documented threshold/rules are met; route low-confidence/conflicts to `pending_review`;
+  - preserve original source labels; support operator accept/reject/correct actions (CLI/tooling path acceptable in MVP);
+  - flag dependent PYQ papers/analyses stale on accepted reclassification.
+- Implement BSc CS vs BSc IT conflict detection and surfacing.
+- Implement personal notes service and Route Handlers:
+  - server-side validation (type, extension, size, non-empty);
+  - store in private Supabase Storage bucket with randomised, session-scoped paths;
+  - persist metadata; list and delete within session;
+  - enforce session isolation and exclude content from AI/assistant context.
+- Add UI/operational states for pending review, conflict, and note privacy/limitations.
+
+#### Expected output
+- Classification records and review workflow with provenance and preserved original labels.
+- Working session-private personal notes upload/list/delete with strict validation.
+- Clear status states for uncertain/conflicting classifications and note handling.
+
+#### Dependencies
+- Phase 2 schema/storage integration completed.
+- Phase 4 discovery outputs available (or seeded discovered resources).
+- Phase 3 syllabus/topics available for subject disambiguation.
+- AI provider adapter may be stubbed/disabled if provider not yet available; classification logic must remain testable.
+
+#### Completion criteria
+- High-confidence classifications can be applied per documented rules; low-confidence/conflicts remain pending review.
+- Original source labels are never lost; BSc CS/BSc IT conflicts are explicitly detectable.
+- Personal notes are private to the session, stored only in approved private storage, and never included in AI prompts/context.
+- Invalid uploads and storage failures are handled safely without breaking core flows.
+
+---
+
+### Phase 6: Resources module UI
+
+#### Objectives
+- Deliver the Resources Module user experience using stored/published data.
+- Expose syllabus-anchored navigation, discovered/classified resources, and personal notes with correct provenance/status.
+
+#### Tasks
+- Implement Resources routes/pages and navigation flow (Program → Semester → Subject) using onboarding context and syllabus.
+- Implement resource query/display services for stored resources, classification provenance, and session-private notes.
+- Build reusable UI components for navigation, resource lists/cards, type labels, provenance/status badges, metadata, and empty/loading/error states.
+- Display distinctions: PYQ vs study material vs personal note; curated/discovered/uploaded; applied vs observed classification; pending review/conflict/coverage gap.
+- Implement safe access actions for stored references and server-mediated note access/download where applicable.
+- Ensure the module reads stored data only (no live discovery, no AI calls, no frontend scraping).
+
+#### Expected output
+- Functional Resources Module for BSc CS and BSc IT backed by syllabus, discovery, classification, and notes data.
+- Subject-wise listings with provenance/status and safe access behaviour.
+
+#### Dependencies
+- Phases 2 and 3 completed.
+- Phases 4 and 5 outputs recommended; seeded/fixture data acceptable for UI development.
+
+#### Completion criteria
+- User can browse by syllabus-anchored context and view categorised resources with provenance.
+- Pending review/conflicts/coverage gaps are visible and not misrepresented as authoritative.
+- Module functions without live discovery, AI, or frontend scraping.
+
+---
+
+### Phase 7: Exam preparation foundation and AI adapter
+
+#### Objectives
+- Deliver core exam plan setup bound to syllabus version and canonical topics.
+- Establish a safe, provider-independent AI adapter and validation/provenance helpers.
+- Ensure deterministic planning inputs can be captured without AI.
+
+#### Tasks
+- Implement Exam Preparation routes/pages and UI components (plan forms, subject/date inputs, topic/unit selection, countdown/status views).
+- Implement Route Handlers and services for plan CRUD, subject-date mapping, and canonical topic selection/attachment (with manual fallback as documented).
+- Bind plans to session and syllabus version(s); enforce validation rules.
+- Implement deterministic exam countdown and plan status display.
+- Implement server-side AI provider adapter (one configurable provider, direct HTTP) with:
+  - environment-driven configuration;
+  - timeouts, bounded retries/backoff, rate-limit/error mapping;
+  - structured JSON request/parse;
   - usage logging (tokens/latency/status/cost estimate where available);
-  - no client-side key exposure.
-- Implement shared AI output validation/provenance helpers (schema-like checks, confidence bounds, provenance assignment).
-- Implement an AI availability/health state and graceful "AI unavailable" UI behaviour.
-- Implement loading/empty/error states for plan creation and plan detail views.
+  - server-only keys.
+- Implement shared AI output validation/provenance helpers and AI availability state.
+- Support "AI unavailable/disabled" behaviour without blocking planning.
 
 #### Expected output
-- Functional Exam Preparation Module for creating and viewing exam plans with required inputs.
-- Persisted plan data (subjects, exam dates, daily hours, topics) and visible countdown/status information.
-- Working server-side AI adapter foundation with validation/usage logging and no frontend credential exposure.
-- Baseline foundation for analysis, prioritisation, and schedule generation services.
+- Functional plan creation/viewing with syllabus-bound subjects/topics, exam dates, daily hours, and countdowns.
+- Working AI adapter foundation with validation/logging and no frontend credential exposure.
 
 #### Dependencies
-- Phase 1 and Phase 2 completed.
-- Phase 3 not strictly required, but shared UI/data conventions should remain consistent.
-- AI provider configuration/credentials available for adapter testing (or a documented mock/disabled mode).
-- PDF extraction is **not** required for this phase.
+- Phases 1–3 completed; Phase 2 schema available.
+- AI provider credentials/config may be unavailable; adapter must support disabled/stubbed mode for tests.
 
 #### Completion criteria
-- User can create a valid exam plan with at least one subject, exam date mapping, daily study hours, and topics.
-- Invalid inputs are rejected with clear validation feedback.
-- Countdown values are calculated and displayed consistently for stored exam dates.
-- Plan data persists and can be retrieved for further processing in later phases.
-- AI adapter calls succeed server-side in a controlled test, with timeouts/retries/usage logging and no key exposure to the browser.
-- Invalid/non-JSON AI output is rejected safely; the app remains usable with AI disabled.
+- User can create a valid session-scoped plan using canonical syllabus topics and valid date/hour inputs.
+- Invalid inputs are rejected with clear feedback; data persists correctly.
+- AI adapter is server-only, bounded, and safely rejects invalid/non-JSON output; app remains usable with AI disabled.
 
 ---
 
-### Phase 6: AI-powered PYQ analysis, prioritisation and schedule generation
+### Phase 8: AI Analysis and Scheduling engines
 
 #### Objectives
-- Implement provenance-aware PYQ analysis from actual readable papers.
-- Compute deterministic frequency statistics from analysed evidence (not AI-invented totals).
-- Implement deterministic, explainable topic prioritisation using evidence, bounded AI recommendations, revision needs, and remaining time.
-- Generate revision-aware daily study recommendations within exam-date and study-hour constraints.
-- Make analysis and scheduling outputs transparent, testable, and usable when AI is unavailable.
+- Implement validated PYQ analysis and deterministic signal computation in the AI Analysis Engine.
+- Implement deterministic, revision-aware scheduling and versioning in the Scheduling Engine.
+- Keep interactive planning usable with cached/manual/syllabus data when analysis is unavailable.
 
 #### Tasks
-- Finalise/approve the PDF text-extraction approach; implement text/page extraction with readable/partial/unreadable status handling.
-- Implement the AI PYQ analysis service and prompts for question extraction, topic classification, similar/recurring question suggestions, and difficulty/effort/importance estimates.
-- Enforce structured JSON schemas, source references, confidence bounds, and provenance on all AI outputs; reject/quarantine invalid output.
-- Implement analysis caching/reuse keyed by paper content hash + prompt/analysis version + model; support explicit re-analysis while preserving prior valid results.
-- Persist questions, question-topic mappings, similarity groups, AI insights, and analysis-run metadata.
-- Implement deterministic topic signal computation (distinct paper counts, frequency, latest year where available) and ensure AI cannot overwrite it.
-- Build/extend UI for analysis status, papers used/unreadable, structured topic results, source evidence, confidence, and provenance labels.
-- Implement deterministic prioritisation with the documented formula, bounded AI component, fallback behaviour, and explainable components/tie-breakers.
-- Implement schedule generation with daily limits, block-size rules, exam boundaries, revision reservation, first-pass/revision sequencing, and overflow detection.
-- Implement schedule recalculation on exam-date/study-hour changes while preserving progress and reporting newly at-risk topics.
-- Add deterministic and AI-validation test cases (manual or automated, as tooling allows) for frequency computation, prioritisation ordering, revision inclusion, hour/date compliance, invalid AI output, and cache reuse.
+- Finalise/approve PDF text-extraction approach; implement extraction with readable/partial/unreadable status handling.
+- Implement AI Analysis Engine PYQ workflow (protected job): question extraction, canonical topic mapping, similarity/pattern suggestions, difficulty/effort/importance estimates.
+- Enforce structured validation, source references, confidence/provenance, untrusted-input prompt delimiting, and cache/reuse keys.
+- Persist questions, mappings, similarity groups, insights, and run metadata; compute/store deterministic `topic_pyq_signals` (distinct-paper counts, window, recency) from accepted mappings only.
+- Ensure reclassification/changed evidence marks stale results appropriately; failed reruns preserve prior valid results.
+- Implement Scheduling Engine: deterministic prioritisation (verified evidence + bounded AI recommendations + urgency + revision need), revision-aware allocation, block/hour/date constraints, overflow/at-risk reporting, and schedule versioning.
+- Implement recalculation triggers/flows (initial generation, exam-date/hour changes, manual) using remaining days and preserved progress.
+- Add deterministic tests (Node built-in runner) for frequency counting, priority ordering, scheduling constraints, revision policy, rescheduling, and overflow handling; add AI fixture/stub tests for validation and cache behaviour.
 
 #### Expected output
-- Working PYQ analysis pipeline from readable PDFs to validated, provenance-tagged structured results.
-- Deterministic frequency signals based only on actual analysed papers.
-- Deterministic prioritisation engine using verified evidence, bounded AI recommendations, revision needs, and remaining preparation time.
-- Revision-aware schedule generation within constraints, with explicit overflow/at-risk reporting.
-- UI views showing analysed evidence, estimates, priorities, schedule, and warnings.
+- Protected PYQ analysis pipeline producing validated, provenance-tagged results and deterministic signals.
+- Deterministic, revision-aware schedules with version history and explicit overflow reporting.
+- UI/status views showing analysis availability, papers used/unreadable, priorities, schedule, and warnings.
 
 #### Dependencies
-- Phase 5 completed (plan persistence, AI adapter, validation helpers).
-- Phase 2 schema supports analysis evidence, tasks/schedules, and provenance.
-- Approved PDF text-extraction capability.
-- Available readable PYQ PDFs and AI provider access.
-- Phase 4 collection/registration is helpful but not strictly required; curated/seeded PYQs can be used.
+- Phase 7 completed (plans, adapter, validation helpers).
+- Phase 2 schema supports analysis, signals, schedule versions, and tasks.
+- Approved PDF text-extraction capability and available readable PYQ PDFs/provider access (or fixtures for development).
 
 #### Completion criteria
-- Readable papers are analysed into structured questions/topics/patterns with source references; unreadable papers are reported without blocking others.
-- Frequency counts match the actual stored paper/question mappings and update deterministically when evidence changes.
-- AI estimates are labelled and never overwrite source-backed evidence or deterministic counts.
-- Unchanged papers are not automatically re-analysed; explicit re-analysis preserves prior valid results on failure.
-- Given the same stored analysis/evidence snapshot, plan state, and reference date, priority ordering and schedule outputs are repeatable; AI re-analysis can change evidence only through an explicit analysis run.
-- Generated schedules do not exceed daily study-hour limits, do not schedule tasks on/after exam dates, and include revision according to policy when capacity allows.
-- System clearly indicates unscheduled/at-risk work when capacity is insufficient.
-- Prioritisation and scheduling remain usable with AI disabled using fallback/manual inputs.
+- Frequency counts are derived only from actual/accepted stored mappings (never AI-invented totals).
+- AI estimates are labelled and cannot overwrite verified/deterministic data.
+- Schedules respect hour/date/block/revision rules, preserve progress on recalculation, and report overflow when capacity is insufficient.
+- Deterministic engines produce repeatable results for identical inputs/reference date and run without live AI/network in tests.
 
 ---
 
-### Phase 7: Progress, readiness, adaptive scheduling and follow-up assistant
+### Phase 9: Progress, readiness, and assistant
 
 #### Objectives
-- Enable users to track completion of scheduled study and revision work.
-- Implement the deterministic Exam Readiness Indicator with transparent components and disclaimer.
-- Implement deterministic adaptive rescheduling for incomplete tasks across remaining days, including exam-date/study-hour changes.
-- Implement the plan-scoped AI follow-up assistant with grounded context, guardrails, and graceful failure.
-- Preserve progress history and maintain schedule validity under changing completion states.
+- Implement Progress Engine ownership of completion/missed events and deterministic readiness.
+- Enable adaptive rescheduling integrated with Scheduling Engine contracts.
+- Implement the plan-scoped AI follow-up assistant with guardrails and graceful failure.
 
 #### Tasks
-- Implement task/topic progress state updates (`pending`/`completed`) for study and revision tasks in UI, Route Handlers, and services.
-- Persist progress changes and update plan/schedule summaries.
-- Implement the deterministic readiness engine:
-  - high-priority completion, overall coverage, revision status, and time feasibility components;
-  - documented weights, renormalisation for unavailable components, clamping, and `not available` state;
-  - component breakdown and non-prediction disclaimer;
-  - readiness snapshots where feasible.
-- Implement rescheduling trigger(s) and workflow (explicit user action and/or defined recalculation flow) per requirements.
-- Implement adaptive rescheduling logic that:
-  - considers only remaining days before relevant exam dates;
-  - excludes completed first-pass tasks from pending redistribution (while allowing revision where required);
-  - respects daily study-hour limits, block rules, and revision policy;
-  - reuses deterministic prioritisation/scheduling rules;
-  - reports overflow/at-risk remainder and prioritises essentials.
-- Protect against unintended data loss (e.g., do not overwrite valid state on failed recalculation).
-- Implement the assistant context builder using only plan-scoped stored data (subjects, dates, analysis evidence, priorities, progress, revision, readiness, remaining time).
-- Implement assistant guardrails: scope enforcement, question length limits, token/context budgeting, provenance/estimate labelling, prompt-injection resistance, and no direct data mutation.
-- Implement conversation persistence and multi-turn handling with bounded recent history plus a structured plan summary.
-- Build/extend UI for progress summaries, readiness view, reschedule outcomes, and the contextual assistant.
-- Add tests/scenarios for readiness formula/edge cases, rescheduling constraints, assistant grounding, scope refusal, and provider failure fallback.
+- Implement task progress UI and Route Handlers for completed/pending/reopen flows as defined; record events via Progress Engine.
+- Detect and represent missed/overdue tasks per documented rule; include them in rescheduling inputs.
+- Implement readiness computation: H/C/R/T components, selected vs syllabus coverage, syllabus-version context, weight handling, `not available` states, and snapshots.
+- Integrate progress/readiness changes with Scheduling Engine recalculation (new schedule versions, remaining days only, completed history preserved).
+- Implement assistant context builder using only session/plan-scoped stored data (syllabus, plan, analysis, priorities, progress, readiness, remaining time).
+- Implement assistant guardrails: scope enforcement, length/budget limits, provenance/estimate labelling, prompt-injection resistance, no data mutation.
+- Persist conversations/messages and usage logs per session/plan; handle bounded history/summary.
+- Add tests/scenarios for readiness formula/edge cases, missed-task handling, rescheduling integration, assistant grounding/refusal, and provider failure fallback.
 
 #### Expected output
-- Progress tracking for scheduled study/revision tasks within exam plans.
-- Deterministic readiness score with component context and disclaimer.
-- Adaptive rescheduling capability with deterministic redistribution and clear overflow handling.
-- Plan-scoped contextual assistant that answers exam-preparation questions using stored context.
-- Updated plan views reflecting current progress, readiness, and revised schedules.
+- Progress tracking with event history and readiness snapshots.
+- Adaptive rescheduling across remaining days with preserved completion history and versioning.
+- Plan-scoped contextual assistant grounded in stored data.
 
 #### Dependencies
-- Phase 6 completed (analysis, prioritisation, schedule generation, task persistence).
-- Phase 5 plan/subject/date/adapter foundation available and valid.
-- AI provider access for assistant testing (with documented disabled/mock fallback).
-- Phase 2 schema supports conversations, usage logs, and readiness snapshots.
+- Phase 8 completed (schedule generation/versioning, analysis evidence).
+- Phase 7 plan foundation and adapter available.
+- Phase 2 schema supports events, snapshots, conversations, and usage logs.
 
 #### Completion criteria
-- Users can mark study/revision tasks completed/pending and see persisted progress summaries.
-- Readiness matches the documented formula, handles missing components, and displays the non-prediction disclaimer.
-- Rescheduling redistributes only incomplete work across remaining valid days within constraints and revision policy.
-- Completed tasks remain completed and are not duplicated after rescheduling; overflow is explicitly reported.
-- Assistant answers supported exam-preparation intents using stored plan evidence and refuses out-of-scope/generic requests.
-- Assistant cannot mutate schedules/progress/verified data and does not invent statistics.
-- Assistant/provider failures show a safe message while deterministic plan information remains available.
+- Readiness matches the documented formula, distinguishes selected vs syllabus coverage, and displays the non-prediction disclaimer.
+- Missed/completed states are persisted correctly; rescheduling never duplicates completed work or overwrites valid progress on failure.
+- Assistant answers only from plan-scoped stored context, cannot mutate data, refuses out-of-scope requests, and degrades safely when AI fails.
 
 ---
 
-### Phase 8: Testing, optimisation and deployment preparation
+### Phase 10: Testing, hardening, and deployment preparation
 
 #### Objectives
-- Validate MVP correctness, consistency, and usability across both modules.
-- Evaluate AI analysis/assistant quality and failure behaviour within MVP scope.
-- Improve reliability/performance without adding unnecessary complexity.
-- Prepare the project for deployment and future incremental development.
+- Verify MVP correctness, engine contracts, and usability across both modules.
+- Evaluate AI/discovery quality and failure behaviour within MVP scope.
+- Harden security, privacy, session/storage behaviour, and performance.
+- Prepare for deployment without introducing unapproved technologies.
 
 #### Tasks
-- Perform end-to-end verification of MVP user journeys (Resources browsing, plan creation, PYQ analysis, prioritisation/schedule generation, progress tracking, readiness, rescheduling, assistant).
-- Validate deterministic logic with representative scenarios (same-input repeatability, boundary dates, zero/insufficient capacity, missing PYQ signals, revision overflow, readiness edge cases).
-- Evaluate AI PYQ analysis on a small reviewed sample: question extraction completeness, topic classification sanity, similarity-group evidence, and hallucination checks. Document measured results and known limitations rather than claiming perfect accuracy.
-- Test AI failure modes: timeout, HTTP 429/rate limit, provider 5xx, invalid JSON, context/token overflow, prompt injection in paper text, and assistant outage.
-- Verify analysis caching/reuse prevents unnecessary repeated processing and that re-analysis failure preserves prior valid results.
-- Verify AI keys are server-only, usage logs/cost estimates are recorded, and no sensitive prompts/credentials are exposed.
-- Review and strengthen input validation, error handling, and empty/loading states across UI and Route Handlers.
-- Perform basic performance checks for resource queries, analysis status flows, and schedule/readiness generation at MVP scale; optimise obvious bottlenecks.
-- Review security/configuration practices (environment variables, secret handling, safe access reference handling, AI data minimisation).
-- Verify readiness UI never implies a mark prediction and that provenance labels are visible.
-- Clean up documentation to reflect actual implemented decisions, assumptions, and unresolved questions (especially E-next/PYQ/PDF/AI realities).
-- Prepare deployment configuration/documentation for the chosen hosting approach compatible with the approved stack (without introducing unapproved technologies).
+- Perform end-to-end verification of MVP journeys (onboarding, syllabus selection, discovery status, classification/provenance, notes upload, resource browsing, plan creation, analysis, scheduling, progress, readiness, rescheduling, assistant).
+- Validate deterministic engines with representative scenarios and Node built-in tests: repeatability, boundary dates, insufficient capacity, missing evidence, revision overflow, readiness edge cases, and frequency counting.
+- Verify engine ownership/contracts: no cross-engine writes, correct published reads, and isolated failure handling.
+- Evaluate AI analysis/classification/assistant on a small reviewed sample; document measured quality and limitations (no accuracy claims beyond evidence).
+- Test failure modes: discovery restrictions/partial runs, invalid AI JSON, timeouts/rate limits/provider errors, unreadable PDFs, upload/storage failures, session expiry/missing context, token overflow, and prompt injection in content.
+- Verify caching/reuse, idempotent reruns, and preservation of prior valid state on failures.
+- Review security/privacy: server-only secrets, session scoping, private note storage, no personal notes in AI/logs, safe access handling, and untrusted-input treatment.
+- Perform basic performance checks for resource queries, schedule/readiness computation, and status views at MVP scale; optimise obvious bottlenecks.
+- Verify UI copy: readiness is not a mark prediction; AI estimates and coverage gaps are clearly labelled.
+- Update documentation with actual decisions, deviations, blockers, and unresolved questions.
+- Prepare deployment configuration/documentation compatible with the approved stack.
 
 #### Expected output
-- MVP verification results/issues list (and fixes for critical issues within scope).
-- AI evaluation notes (sample size, observed quality, limitations, failure handling).
-- Refined, consistent behaviour across modules and documented known limitations.
-- Deployment preparation notes/checklist aligned with stack and environment requirements.
+- MVP verification results/issues list and fixes for critical issues within scope.
+- Evaluation notes (discovery coverage, AI quality sample, failure handling, known limitations).
+- Deployment preparation notes/checklist and updated documentation.
 
 #### Dependencies
-- Phases 1–7 completed to the extent required for MVP validation.
-- Available test data/seeds for BSc CS/BSc IT resources and sample exam plans.
-- At least a small set of readable PYQ PDFs and AI provider access for evaluation.
+- Phases 1–9 completed to the extent required for MVP validation.
+- Available seeds/fixtures, sample readable PYQs, and (where feasible) test discovery/provider environments.
 
 #### Completion criteria
-- MVP acceptance criteria in `REQUIREMENTS.md` are demonstrably met or any gaps are explicitly documented with rationale.
-- Deterministic planning behaviours (countdown, prioritisation, generation, readiness, rescheduling) pass agreed test scenarios.
-- AI analysis/assistant failure modes are handled safely; deterministic planning remains usable without AI.
-- AI frequency statistics are demonstrably derived from actual analysed papers, not invented.
+- MVP acceptance criteria in `REQUIREMENTS.md` are demonstrably met or gaps are explicitly documented with rationale.
+- Deterministic engines pass agreed scenarios and remain usable without live AI.
+- Security/privacy constraints (session isolation, private notes, server-only AI keys, no AI on notes) are verified.
 - No critical validation, data integrity, or secret-handling issues remain unresolved.
-- Project is ready for deployment preparation/handoff with updated documentation of decisions, assumptions, and unresolved questions.
+- Project is ready for deployment preparation/handoff with updated documentation.
 
 ## 5. Cross-Phase Dependencies and Critical Path
 
 ### Critical path (MVP)
-1. **Phase 1** (foundation) → **Phase 2** (data model/integration)
-2. **Phase 2** → **Phase 3** (Resources) and **Phase 5** (Exam Prep + AI adapter foundation) in parallel where practical
-3. **Phase 5** → **Phase 6** (AI PYQ analysis + prioritisation/scheduling) → **Phase 7** (progress/readiness/rescheduling/assistant)
-4. **Phase 4** (collection/registration, if feasible) informs Phase 6 but must not block it; curated/seeded PYQs are the fallback.
-5. **Phases 3, 4 (if feasible), 7** → **Phase 8** (testing/AI evaluation/optimisation/deployment prep)
+1. **Phase 1** (foundation) → **Phase 2** (schema/storage/integration)
+2. **Phase 2** → **Phase 3** (syllabus/onboarding)
+3. **Phase 3** → **Phase 4** (discovery) and **Phase 7** (exam prep foundation/adapter) in parallel where practical
+4. **Phase 4** → **Phase 5** (classification/notes) → **Phase 6** (resources UI)
+5. **Phase 7** → **Phase 8** (AI analysis + scheduling) → **Phase 9** (progress/readiness/assistant)
+6. **Phases 6 and 9** → **Phase 10** (testing/hardening/deployment prep)
 
 ### Key dependency notes
-- **Phase 4 (E-next scraper)** depends on investigation outcomes and must not block core Resources browsing if seeded data exists.
-- **Phase 6** depends on the Phase 5 AI adapter/validation foundation, an approved PDF text-extraction approach, and Phase 2 analysis schema.
-- **Phase 7** depends on stable plan/topic/task data structures from Phase 2, schedule generation from Phase 6, and AI adapter behaviour from Phase 5.
-- **PYQ/PDF availability and quality** affect analysis quality but not feasibility; deterministic fallback and manual topics are required.
-- **AI provider rate limits/cost** can affect analysis throughput; caching and budgets must be in place before broad use.
+- **Phase 4 (discovery)** depends on investigation outcomes and must not block core syllabus/onboarding/planning if seeded data exists.
+- **Phase 5 (classification)** depends on discovery outputs (or seeded discovered resources) and syllabus context for disambiguation; AI provider may be stubbed for development if not yet available.
+- **Phase 8** depends on Phase 7 adapter/validation, Phase 2 schema, approved PDF extraction, and (for live analysis) provider access; curated/seeded PYQs and fixtures are required fallbacks.
+- **Phase 9** depends on stable schedule/version/task structures from Phase 8 and session-scoped plan data from Phase 7.
+- **Personal notes** require Supabase Storage provisioning/configuration; failure must not block non-notes features.
 
 ## 6. Risks, Assumptions, and Unresolved Questions (Planning View)
 
 ### Risks
-- E-next structure/access restrictions may prevent compliant automated collection.
-- PYQ data may lack consistent topic-level mapping/frequency signals, and some PDFs may be scanned/unreadable.
-- AI may misclassify topics, over-group similar questions, or produce invalid JSON; provenance, validation, and evaluation are required mitigations.
-- Sending PYQ content to an external LLM may raise copyright/privacy constraints.
-- Prompt injection embedded in paper text could attempt to steer AI output; prompts and validation must treat content as untrusted data.
-- AI cost/rate limits may make broad analysis expensive or slow; caching and budgets are required.
-- Ambiguity in plan ownership without authentication may affect persistence expectations in shared/multi-device contexts.
-- Overly complex scheduling or readiness rules could delay MVP; rule simplicity and explainability must be preserved.
-- Over-reliance on AI could make the planner brittle; the deterministic core must remain primary for calculations and allocation.
+- E-next may be dynamic, restricted, or non-compliant to crawl, limiting automatic discovery coverage.
+- Official syllabus source/granularity may be unavailable or inconsistent, weakening canonical mapping and coverage claims.
+- PYQ PDFs may be scanned/unreadable or inconsistently structured; extraction quality may vary.
+- AI may misclassify resources (especially BSc CS vs BSc IT), mis-map topics, or produce invalid JSON; provenance, thresholds, validation, and review are required.
+- Sending PYQ content to an external LLM and hosting/mirroring third-party files may raise copyright/privacy constraints.
+- Prompt injection in papers/discovered content could attempt to steer AI output.
+- AI cost/rate limits may constrain analysis/classification/assistant usage; caching, budgets, and protected jobs are required.
+- Anonymous session expiry/loss could affect continuity; retention/deletion of notes/conversations must be handled carefully.
+- Over-complexity across four engines could delay MVP; contracts, ownership, and deterministic fallbacks must stay simple and testable.
 
 ### Planning assumptions
-- Seeded/curated BSc CS and BSc IT data will be available early enough to develop and demo Modules 3 and 5–7.
+- Seeded/curated syllabus, catalog, and resource/PYQ data will be available early enough to develop and demo without live discovery/AI.
+- Supabase Storage can be provisioned for private personal notes under the approved scope.
 - At least a small set of readable, text-extractable PYQ PDFs will be available for development/evaluation.
-- An AI provider (API key/quota) and an approved PDF text-extraction approach will be available before Phase 6.
+- An approved PDF text-extraction approach and AI provider access (or stubs/fixtures) will be available before live Phase 8 analysis.
 - Sending PYQ text/plan context to the selected provider is acceptable under project/legal review.
-- Deterministic scheduling with simple time units/blocks is sufficient for MVP acceptance.
-- Supabase/PostgreSQL will be available and stable for development and testing.
+- A protected CLI/script execution model is sufficient for MVP discovery and analysis workloads.
 
 ### Unresolved questions to track during execution
-- E-next scraping feasibility, permitted methods, and maintenance burden.
-- PYQ topic extraction/mapping source and granularity for MVP.
-- Standard scheduling unit (hours/minutes/fixed blocks) and effort estimation approach.
-- Exam-date model details (one date per subject vs other cases) and timezone/reference-date policy.
-- MVP data ownership/session strategy in absence of authentication.
-- Resource file hosting/reference strategy for downloadable PDFs within approved constraints.
+- E-next discovery feasibility, permitted methods, and coverage limits.
+- Official syllabus source/version and unit/topic normalisation.
 - Initial AI provider/model, token/rate/cost budgets, and structured-output reliability.
 - Approved PDF text-extraction library/approach and scanned-PDF handling.
-- Copyright/privacy approval for sending PYQ content to an external provider.
-- AI quality thresholds and review process for question extraction/topic classification/similarity grouping.
-- Whether students can trigger analysis directly or only authorised/maintenance users can, and how cost abuse is controlled.
-- Whether users can correct/accept AI topic mappings in MVP or whether provenance/confidence display is sufficient.
-- Assistant conversation retention and privacy controls.
+- Classification confidence threshold and operator review workflow.
+- Copyright/privacy approval for external AI processing and for hosting/mirroring files.
+- Analysis triggering/cost-control policy (maintenance-only vs student-triggerable).
+- Frequency window (default proposed: 10 years) and exam model details (same-day/multiple components).
+- Session expiry, note/conversation retention, and deletion/export expectations.
+- Readiness weight validation and presentation details.
 
 ## 7. Documentation and Review Checkpoints
 
 At the end of each phase:
 - Update relevant documentation to reflect actual decisions (not just initial assumptions).
 - Record deviations, blockers, and unresolved questions.
-- Verify alignment with `REQUIREMENTS.md` acceptance criteria impacted by the phase.
-- Confirm no unapproved technologies or scope expansions were introduced.
+- Verify alignment with `REQUIREMENTS.md` acceptance criteria and `ARCHITECTURE.md` engine contracts/ownership impacted by the phase.
+- Confirm no unapproved technologies, scope expansions, or cross-engine ownership violations were introduced.
 
 This roadmap is complete when all MVP requirements are covered by delivered increments or explicitly deferred with documented rationale and approval.
