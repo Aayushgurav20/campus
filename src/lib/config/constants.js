@@ -66,14 +66,25 @@ export const SCHEDULE_TRIGGERS = Object.freeze({
 });
 
 export const PERSONAL_NOTE_LIMITS = Object.freeze({
-  MAX_BYTES: 20 * 1024 * 1024, // proposed default: 20 MB
+  MAX_BYTES: 200 * 1024 * 1024, // requested: any file up to 200 MB
   ALLOWED_MIME_TYPES: Object.freeze([
     "application/pdf",
     "image/png",
     "image/jpeg",
+    "image/webp",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "text/plain",
+    "text/markdown",
+    "text/csv",
+    "application/json",
   ]),
-  ALLOWED_EXTENSIONS: Object.freeze([".pdf", ".png", ".jpg", ".jpeg", ".txt"]),
+  ALLOWED_EXTENSIONS: Object.freeze([
+    ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".txt", ".md", ".csv", ".json",
+    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+  ]),
 });
 
 export const SCHEDULING_DEFAULTS = Object.freeze({

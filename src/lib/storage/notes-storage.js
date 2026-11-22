@@ -31,7 +31,10 @@ export function getNotesStorageStatus() {
 
 export async function putPersonalNoteObject(input = {}) {
   const status = getNotesStorageStatus();
-  if (!status.enabled || !status.configured) return unavailable("Personal notes storage", "disabled or not configured");
+  if (!status.enabled || !status.configured) {
+    // Metadata-only fallback: keep personal notes usable when Supabase Notes storage is disabled or not configured.
+    return { ok: true, data: { disabled: true, metadataOnly: true, reason: "disabled or not configured" } };
+  }
   const scope = assertSessionScope(input.sessionId);
   if (!scope.ok) return scope;
   if (!isNonEmptyString(input.storagePath, { max: 1024 })) {
@@ -41,12 +44,12 @@ export async function putPersonalNoteObject(input = {}) {
     return fail("INVALID_SCOPE", "Personal note storage path must be session-scoped.");
   }
   const client = await getSupabaseServiceClient();
-  if (!client.ok) return client;
+  if (!client.ok) return { ok: true, data: { disabled: true, metadataOnly: true, reason: "supabase service client unavailable" } };
 
   // Provisioned-bucket upload path (DB/storage creds required). Content may be Buffer/Uint8Array/Blob/File.
   const content = input.content;
   if (!content) {
-    return fail("STORAGE_NOT_IMPLEMENTED", "Storage upload wiring requires file content and a provisioned private bucket.");
+    return { ok: true, data: { disabled: true, metadataOnly: true, reason: "no content provided; metadata-only" } };
   }
   try {
     const bucket = getServerEnv().storage.notesBucket;
@@ -54,10 +57,21 @@ export async function putPersonalNoteObject(input = {}) {
       contentType: input.contentType || input.mimeType || "application/octet-stream",
       upsert: false,
     });
-    if (error) return fail(error.name || "STORAGE_ERROR", error.message || "Failed to upload personal note object.", error);
-    return { ok: true, data };
+    if (error) {
+      const msg = error?.message || "Failed to upload personal note object.";
+      const code = error?.name || "STORAGE_ERROR";
+      const msgLower = String(msg).toLowerCase();
+      if (msgLower.includes("size") || msgLower.includes("maximum allowed size") || msgLower.includes("exceeded") || (error?.status === 413)) {
+        return fail("NOTE_STORAGE_FAILED", "Supabase Notes storage rejected the file size; consider upgrading storage limits or disabling storage for metadata-only mode.", { code, status: error?.status || null, message: msg });
+      }
+      if (msgLower.includes("does not have insert privileges") || msgLower.includes("rls") || msgLower.includes("policy") || msgLower.includes("permission") || error?.status === 403) {
+        return fail("NOTE_STORAGE_FAILED", "Supabase Notes storage rejected the upload (permissions/RLS/bucket policy). Confirm the notes bucket exists and has INSERT policies for the service role.", { code, status: error?.status || null, message: msg });
+      }
+      return fail(code || "STORAGE_ERROR", msg, error);
+    }
+    return { ok: true, data: { ...(data || {}), metadataOnly: false, disabled: false } };
   } catch (err) {
-    return fail("STORAGE_NOT_IMPLEMENTED", "Personal note upload could not be completed in this environment.", { message: err?.message });
+    return fail("NOTE_STORAGE_FAILED", "Personal note upload could not be completed in this environment.", { message: err?.message });
   }
 }
 

@@ -64,10 +64,12 @@ export async function POST(request) {
   });
 
   const status = result.ok ? 201 : ["INVALID_FILE", "INVALID_SESSION"].includes(result.error?.code) ? 400 : 503;
-  const res = NextResponse.json(
-    { ok: result.ok, data: result.ok ? result.data : null, ...(result.ok ? {} : { error: result.error }) },
-    { status }
-  );
+  const body = {
+    ok: result.ok,
+    data: result.ok ? result.data : null,
+    ...(result.ok ? {} : { error: result.error }),
+  };
+  const res = NextResponse.json(body, { status });
   return withSessionCookie(res, sessionRes);
 }
 

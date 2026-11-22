@@ -15,8 +15,14 @@ import { getAiAdapterStatus } from "../src/lib/ai/provider-adapter.js";
 test("supported programs and constants are defined", () => {
   assert.deepEqual(SUPPORTED_PROGRAMS, [PROGRAMS.BSC_CS, PROGRAMS.BSC_IT]);
   assert.equal(READINESS_WEIGHTS.HIGH_PRIORITY_COMPLETION + READINESS_WEIGHTS.SYLLABUS_COVERAGE + READINESS_WEIGHTS.REVISION_STATUS + READINESS_WEIGHTS.TIME_FEASIBILITY, 1);
-  assert.ok(PERSONAL_NOTE_LIMITS.MAX_BYTES > 0);
+  assert.equal(PERSONAL_NOTE_LIMITS.MAX_BYTES, 200 * 1024 * 1024);
   assert.ok(ENGINE_NAMES.DISCOVERY && ENGINE_NAMES.AI_ANALYSIS && ENGINE_NAMES.SCHEDULING && ENGINE_NAMES.PROGRESS);
+});
+
+test("personal notes validation allows 65 MB PDF under the 200 MB limit", () => {
+  const v = validatePersonalNoteFile({ name: "DM notes pdf.pdf", size: 65 * 1024 * 1024, type: "application/pdf" });
+  assert.equal(v.ok, true);
+  assert.equal(v.normalized.sizeBytes, 65 * 1024 * 1024);
 });
 
 test("result helpers produce stable shapes", () => {

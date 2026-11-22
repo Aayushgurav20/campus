@@ -39,15 +39,20 @@ export async function uploadPersonalNote(sessionId, fileInput = {}) {
       storagePath,
     });
   }
+  const storageDisabledMetadataOnly = !!stored.data?.metadataOnly || stored.data?.disabled === true;
 
   const record = await notesRepository.createNote(sessionId, {
     subject_id: fileInput.subjectId || null,
     original_filename: validation.normalized.name,
-    storage_path: storagePath,
+    storage_path: storageDisabledMetadataOnly ? null : storagePath,
     mime_type: validation.normalized.mimeType,
     size_bytes: validation.normalized.sizeBytes,
     checksum: fileInput.checksum || null,
   });
+  if (storageDisabledMetadataOnly) {
+    return { ok: true, data: { ...record.data, storage_mode: "metadata_only", storagePath: null } };
+  }
+  return record;
   if (!record.ok) {
     // Best-effort cleanup attempt (will be unavailable/unimplemented in unprovisioned envs).
     deletePersonalNoteObject({ sessionId, storagePath }).catch(() => {});
