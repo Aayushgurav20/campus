@@ -33,6 +33,7 @@ export const TABLE_OWNERS = Object.freeze({
   exam_plans: ENGINE_NAMES.SCHEDULING,
   exam_plan_subjects: ENGINE_NAMES.SCHEDULING,
   exam_plan_topics: ENGINE_NAMES.SCHEDULING,
+  exam_plan_topic_priority_snapshots: ENGINE_NAMES.SCHEDULING,
   schedule_versions: ENGINE_NAMES.SCHEDULING,
   study_tasks: ENGINE_NAMES.SCHEDULING,
 
@@ -51,6 +52,7 @@ export const SESSION_SCOPED_TABLES = Object.freeze([
   "exam_plans",
   "exam_plan_subjects",
   "exam_plan_topics",
+  "exam_plan_topic_priority_snapshots",
   "study_tasks",
   "study_task_events",
   "readiness_snapshots",

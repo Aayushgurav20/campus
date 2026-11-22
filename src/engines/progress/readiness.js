@@ -130,10 +130,10 @@ export function computeReadiness(input = {}) {
   for (const task of tasksWithState) {
     if (task.status !== "completed") continue;
     const tid = task.exam_plan_topic_id || task.examPlanTopicId || task.topic_id || task.topicId;
-    const type = task.task_type || task.taskType || "study";
+    const type = String(task.task_type || task.taskType || "study").toLowerCase();
     if (!tid) continue;
-    if (type === "revision") completedRevisionTopicIds.add(tid);
-    else completedTaskTopicIds.add(tid);
+    if (type === "revision" || type === "revise") completedRevisionTopicIds.add(tid);
+    else completedTaskTopicIds.add(tid); // study/learn/practice count toward coverage progress
   }
 
   const isStudyCompleted = (topic) => {
@@ -141,7 +141,7 @@ export function computeReadiness(input = {}) {
     if (topic.studyCompleted != null) return Boolean(topic.studyCompleted);
     if (completedTaskTopicIds.has(id)) return true;
     // fallback: explicit status
-    return topic.status === "completed";
+    return topic.status === "completed" || topic.topicStatus === "completed";
   };
   const isRevisionCompleted = (topic) => {
     const id = topic.id || topic.exam_plan_topic_id || topic.examPlanTopicId;

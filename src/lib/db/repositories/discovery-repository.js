@@ -69,6 +69,21 @@ export const discoveryRepository = Object.freeze({
     return fromSupabase(result, { single: true });
   },
 
+  async listResources(filters = {}) {
+    const db = await getDbClient({ role: "service" });
+    if (!db.ok) return db;
+    let query = db.data
+      .from("resources")
+      .select("id, subject_id, applied_type, title, academic_year, source_name, source_url, observed_section, observed_labels, access_reference, status, last_seen_at, is_active")
+      .eq("is_active", true)
+      .order("title", { ascending: true });
+    if (filters.subjectId) query = query.eq("subject_id", filters.subjectId);
+    if (filters.appliedType) query = query.eq("applied_type", filters.appliedType);
+    if (filters.status) query = query.eq("status", filters.status);
+    const result = await query;
+    return fromSupabase(result);
+  },
+
   async getLatestRunStatus() {
     const db = await getDbClient({ role: "service" });
     if (!db.ok) return db;
