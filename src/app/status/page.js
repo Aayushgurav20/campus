@@ -23,88 +23,95 @@ export default async function StatusPage() {
         <PageTitle
           eyebrow="System"
           title="Foundation & integration status"
-          description="Current phase, configuration readiness, and engine/service boundaries. Logic and contracts are prioritized over UI."
-          actions={<Badge tone="blue">{status.phase}</Badge>}
+          description="Current phase, configuration readiness, and engine/service boundaries for this MVP."
+          actions={
+            <>
+              <Badge tone={status.ready ? "green" : "amber"}>{status.ready ? "Foundation ready" : "Foundation incomplete"}</Badge>
+              <Badge tone={status.dbReady ? "green" : "amber"}>{status.dbReady ? "DB configured" : "DB not configured"}</Badge>
+              <Badge tone={catalogProbe.ok ? "green" : "amber"}>{catalogProbe.ok ? "Catalog read OK" : "Catalog read failed"}</Badge>
+            </>
+          }
         />
 
-        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Card title="Database">
-            <dl>
-              <KeyValue label="Configured" value={boolBadge(database.configured)} />
-              <KeyValue label="Provider" value={database.provider} />
-              <KeyValue label="Scaffolding ready" value={boolBadge(database.readyForCredentials)} />
+        <section className="grid gap-4 md:grid-cols-2">
+          <Card title="Project phase" description="Scaffolding and implementation progress marker.">
+            <dl className="divide-y-2 divide-[var(--border-soft)]/30">
+              <KeyValue label="Phase" value={status.phase} />
+              <KeyValue label="Ready" value={String(status.ready)} />
+              <KeyValue label="DB ready" value={String(status.dbReady)} />
+              <KeyValue label="Catalog probe" value={catalogProbe.ok ? `OK (${(catalogProbe.data || []).length} programs)` : "Failed"} />
             </dl>
           </Card>
-          <Card title="Session">
-            <dl>
-              <KeyValue label="Anonymous" value={boolBadge(session.anonymous, { trueTone: "blue" })} />
-              <KeyValue label="Server-issued" value={boolBadge(session.serverIssued)} />
-              <KeyValue label="DB persistence wired" value={boolBadge(session.implemented, { trueLabel: "Yes", falseLabel: "Pending config/apply" })} />
-            </dl>
-          </Card>
-          <Card title="Notes storage">
-            <dl>
-              <KeyValue label="Enabled" value={boolBadge(notesStorage.enabled)} />
-              <KeyValue label="Configured" value={boolBadge(notesStorage.configured)} />
-              <KeyValue label="Private + session-scoped" value={boolBadge(notesStorage.privateOnly && notesStorage.sessionScoped)} />
-            </dl>
-          </Card>
-          <Card title="AI adapter">
-            <dl>
-              <KeyValue label="Enabled" value={boolBadge(aiAdapter.enabled)} />
-              <KeyValue label="Configured" value={boolBadge(aiAdapter.configured)} />
-              <KeyValue label="Server-only" value={boolBadge(aiAdapter.serverOnly, { trueTone: "blue" })} />
-            </dl>
-          </Card>
-        </section>
 
-        <section className="grid gap-4 lg:grid-cols-2">
-          <Card title="Engine contracts" description="Execution model and owned data boundaries.">
-            <div className="space-y-3">
-              {engines.map((engine) => (
-                <div key={engine.name} className="rounded-lg border border-gray-100 bg-gray-50 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-medium text-gray-900">{engine.name}</p>
-                    <Badge tone="gray">{engine.executionModel}</Badge>
-                  </div>
-                  <p className="mt-2 text-xs text-gray-600">Owns: {engine.owns.join(", ")}</p>
+          <Card title="Catalog probe" description="Live catalog read via the service layer (read-only).">
+            <dl className="divide-y-2 divide-[var(--border-soft)]/30">
+              <KeyValue label="Status" value={catalogProbe.ok ? "Success" : "Failure"} />
+              <KeyValue label="Programs found" value={catalogProbe.ok ? String((catalogProbe.data || []).length) : "n/a"} />
+              {!catalogProbe.ok ? (
+                <div className="py-2 text-sm font-semibold text-[var(--brand-strong)]">
+                  {catalogProbe.error?.code}: {catalogProbe.error?.message}
                 </div>
-              ))}
-            </div>
-          </Card>
-
-          <Card title="Protected jobs & catalog" description="Out-of-band jobs are not publicly triggerable.">
-            <dl className="mb-4">
-              <KeyValue label="Discovery job enabled" value={boolBadge(protectedJobs.discovery.enabled)} />
-              <KeyValue label="Analysis job enabled" value={boolBadge(protectedJobs.analysis.enabled)} />
-              <KeyValue label="Supported programs" value={status.catalog.supportedPrograms.join(", ")} />
-              <KeyValue label="Semesters" value={status.catalog.supportedSemesters.join(", ")} />
-              <KeyValue
-                label="Live catalog probe"
-                value={boolBadge(catalogProbe.ok, { trueLabel: "Reachable", falseLabel: catalogProbe.error?.code || "Unavailable", trueTone: "green", falseTone: "amber" })}
-              />
-            </dl>
-            <div className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 ring-1 ring-inset ring-blue-100">
-              <p>`/api/session` issues/persists a session cookie only when Supabase is configured and migrations are applied.</p>
-              <p className="mt-1">Catalog, notes, plans, and session-context APIs are scaffolded/DB-ready and return structured unavailable errors when not configured.</p>
-              {!catalogProbe.ok && catalogProbe.error?.message ? (
-                <p className="mt-2 text-xs text-blue-700">Probe: {catalogProbe.error.message}</p>
               ) : null}
-            </div>
+            </dl>
           </Card>
         </section>
 
-        <Card title="Raw foundation payload" description="Full status object returned by getFoundationStatus() / api/health.">
-          <details className="group">
-            <summary className="cursor-pointer list-none text-sm font-medium text-gray-700 hover:text-gray-900">
-              <span className="group-open:hidden">Show JSON</span>
-              <span className="hidden group-open:inline">Hide JSON</span>
-            </summary>
-            <pre className="mt-3 overflow-auto rounded-lg border border-gray-200 bg-gray-50 p-4 text-xs leading-5 text-gray-800">
-              {JSON.stringify(status, null, 2)}
-            </pre>
-          </details>
-        </Card>
+        <section className="grid gap-4 md:grid-cols-2">
+          <Card title="Database" description="Supabase/PostgreSQL configuration and repository wiring.">
+            <dl className="divide-y-2 divide-[var(--border-soft)]/30">
+              <KeyValue label="Configured" value={String(database.configured)} />
+              <KeyValue label="Service role configured" value={String(database.serviceRoleConfigured)} />
+              <KeyValue label="Anon key configured" value={String(database.anonKeyConfigured)} />
+              <KeyValue label="Client implementation" value={database.implemented ? "Present" : "Missing"} />
+              <KeyValue label="Repositories implemented" value={`${database.repositories.implementedCount}/${database.repositories.total}`} />
+            </dl>
+          </Card>
+
+          <Card title="Session, notes, AI" description="Runtime boundaries for session-scoped data and optional integrations.">
+            <dl className="divide-y-2 divide-[var(--border-soft)]/30">
+              <KeyValue label="Session scoped" value={String(session.sessionScoped)} />
+              <KeyValue label="Session persistence" value={session.persistenceReady ? "Ready" : "Pending config/DB"} />
+              <KeyValue label="Notes storage enabled" value={String(notesStorage.enabled)} />
+              <KeyValue label="Notes storage configured" value={String(notesStorage.configured)} />
+              <KeyValue label="AI adapter enabled" value={String(aiAdapter.enabled)} />
+              <KeyValue label="AI provider configured" value={String(aiAdapter.configured)} />
+            </dl>
+          </Card>
+        </section>
+
+        <section className="grid gap-4 md:grid-cols-2">
+          <Card title="Engines" description="Contract-first engine boundaries and implementation status.">
+            <ul className="space-y-2">
+              {engines.map((engine) => (
+                <li key={engine.name} className="flex items-center justify-between gap-3 rounded-xl border-[3px] border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2.5 shadow-[2px_2px_0_var(--border)]">
+                  <div>
+                    <p className="text-sm font-extrabold text-[var(--foreground)]">{engine.name}</p>
+                    <p className="text-xs font-semibold text-[var(--muted)]">
+                      Deterministic: {String(engine.deterministic)} · Session scoped: {String(engine.sessionScoped)}
+                    </p>
+                  </div>
+                  {boolBadge(engine.implemented, { trueLabel: "Implemented", falseLabel: "Contract only", trueTone: "green", falseTone: "blue" })}
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          <Card title="Protected jobs" description="CLI-only jobs (not exposed as public routes).">
+            <ul className="space-y-2">
+              {protectedJobs.map((job) => (
+                <li key={job.name} className="flex items-center justify-between gap-3 rounded-xl border-[3px] border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2.5 shadow-[2px_2px_0_var(--border)]">
+                  <div>
+                    <p className="text-sm font-extrabold text-[var(--foreground)]">{job.name}</p>
+                    <p className="text-xs font-semibold text-[var(--muted)]">
+                      CLI only: {String(job.cliOnly)} · Job key required: {String(job.requiresJobKey)}
+                    </p>
+                  </div>
+                  {boolBadge(job.implemented, { trueLabel: "Stub ready", falseLabel: "Missing", trueTone: "blue", falseTone: "amber" })}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </section>
       </Container>
     </main>
   );

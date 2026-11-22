@@ -1,16 +1,147 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f9fafb;
-  --foreground: #111827;
+  /* Retro palette: #EFE8DD, #76ABAE, #303841, #FF5722 */
+  --background: #efe8dd;
+  --background-deep: #e4dacc;
+  --foreground: #303841;
+  --surface: #f7f2e9;
+  --surface-muted: #efe8dd;
+  --surface-strong: #e6ddd0;
+  --border: #303841;
+  --border-soft: #5a6572;
+  --muted: #5a6572;
+
+  --brand: #ff5722; /* primary / CTA */
+  --brand-strong: #d84315;
+  --brand-soft: #ffd9cf;
+  --accent: #76abae; /* secondary / teal */
+  --accent-soft: #dcebec;
+
+  /* semantic aliases used across retro components */
+  --pipe: #76abae;
+  --pipe-dark: #303841;
+  --pipe-soft: #dcebec;
+
+  --coin: #ff5722;
+  --coin-dark: #303841;
+  --coin-soft: #ffd9cf;
+
+  --brick: #303841;
+  --brick-dark: #303841;
+  --brick-soft: #e6ddd0;
+
+  --success: #76abae;
+  --success-soft: #dcebec;
+  --warning: #ff5722;
+  --warning-soft: #ffd9cf;
+  --danger: #ff5722;
+  --danger-soft: #ffd9cf;
+
+  --shadow-retro: 4px 4px 0 var(--border);
+  --shadow-retro-sm: 3px 3px 0 var(--border);
+  --shadow-retro-press: 1px 1px 0 var(--border);
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
+  font-family: var(--font-body), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--foreground);
+  background:
+    radial-gradient(900px 420px at 100% -10%, rgba(118, 171, 174, 0.35) 0%, transparent 60%),
+    radial-gradient(700px 360px at -10% 0%, rgba(255, 87, 34, 0.18) 0%, transparent 55%),
+    linear-gradient(to bottom, #efe8dd 0%, #efe8dd 78%, #76abae 78%, #76abae 100%);
+  background-attachment: fixed;
+  position: relative;
+}
+
+/* Subtle retro grain/CRT-ish texture */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.08;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+}
+
+body > * {
+  position: relative;
+  z-index: 1;
+}
+
+::selection {
+  background: var(--coin);
+  color: #ffffff;
+}
+
+a {
+  color: inherit;
 }
 
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.font-pixel {
+  font-family: var(--font-pixel), ui-monospace, monospace;
+}
+
+/* Reusable retro primitives */
+.retro-surface {
+  background: var(--surface);
+  border: 3px solid var(--border);
+  box-shadow: var(--shadow-retro);
+  border-radius: 1rem;
+}
+
+.retro-btn {
+  border: 3px solid var(--border);
+  box-shadow: var(--shadow-retro-sm);
+  transition: transform 120ms ease, box-shadow 120ms ease, filter 120ms ease;
+}
+.retro-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--border);
+  filter: brightness(1.03);
+}
+.retro-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: var(--shadow-retro-press);
+}
+.retro-btn:disabled {
+  transform: none;
+  box-shadow: 2px 2px 0 var(--border);
+  filter: grayscale(0.2);
+}
+
+.retro-input {
+  border: 3px solid var(--border);
+  box-shadow: 2px 2px 0 var(--border-soft);
+  border-radius: 0.75rem;
+  background: #fffdf7;
+}
+.retro-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 3px 3px 0 var(--accent);
+}
+
 
