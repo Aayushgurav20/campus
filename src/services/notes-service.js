@@ -49,14 +49,15 @@ export async function uploadPersonalNote(sessionId, fileInput = {}) {
     size_bytes: validation.normalized.sizeBytes,
     checksum: fileInput.checksum || null,
   });
+  if (!record.ok) {
+    // Best-effort cleanup attempt for an object uploaded before metadata persistence failed.
+    if (!storageDisabledMetadataOnly) {
+      deletePersonalNoteObject({ sessionId, storagePath }).catch(() => {});
+    }
+    return record;
+  }
   if (storageDisabledMetadataOnly) {
     return { ok: true, data: { ...record.data, storage_mode: "metadata_only", storagePath: null } };
-  }
-  return record;
-  if (!record.ok) {
-    // Best-effort cleanup attempt (will be unavailable/unimplemented in unprovisioned envs).
-    deletePersonalNoteObject({ sessionId, storagePath }).catch(() => {});
-    return record;
   }
   return record;
 }
@@ -70,6 +71,8 @@ export async function removePersonalNote(sessionId, noteId) {
   const deletedMeta = await notesRepository.softDeleteNote(sessionId, noteId);
   if (!deletedMeta.ok) return deletedMeta;
   // Best-effort storage delete; metadata is source of access control/truth for session scope.
-  deletePersonalNoteObject({ sessionId, storagePath: existing.data.storage_path }).catch(() => {});
+  if (existing.data.storage_path) {
+    deletePersonalNoteObject({ sessionId, storagePath: existing.data.storage_path }).catch(() => {});
+  }
   return { ok: true, data: deletedMeta.data || existing.data };
 }

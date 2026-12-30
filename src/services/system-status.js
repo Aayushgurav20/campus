@@ -11,8 +11,18 @@ import { SUPPORTED_PROGRAMS, SEMESTERS } from "../lib/config/constants.js";
 
 export function getFoundationStatus() {
   const env = getServerEnv();
+  const database = getDbStatus();
+  const session = getSessionConfig();
+  const engines = [
+    { name: discoveryEngineContract.name, executionModel: discoveryEngineContract.executionModel, owns: [...discoveryEngineContract.owns], deterministic: false, sessionScoped: false, implemented: false },
+    { name: analysisEngineContract.name, executionModel: analysisEngineContract.executionModel, owns: [...analysisEngineContract.owns], deterministic: false, sessionScoped: false, implemented: false },
+    { name: schedulingEngineContract.name, executionModel: schedulingEngineContract.executionModel, owns: [...schedulingEngineContract.owns], deterministic: true, sessionScoped: true, implemented: true },
+    { name: progressEngineContract.name, executionModel: progressEngineContract.executionModel, owns: [...progressEngineContract.owns], deterministic: true, sessionScoped: true, implemented: true },
+  ];
   return {
     phase: "phase-2-database-scaffolding",
+    ready: Boolean(database.implemented && session.implemented && engines.every((engine) => engine.implemented)),
+    dbReady: Boolean(database.configured),
     logicFirst: true,
     uiPriority: "secondary",
     nodeEnv: env.nodeEnv,
@@ -21,20 +31,15 @@ export function getFoundationStatus() {
       supportedSemesters: [...SEMESTERS],
     },
     boundaries: {
-      session: getSessionConfig(),
-      database: getDbStatus(),
+      session,
+      database,
       notesStorage: getNotesStorageStatus(),
       aiAdapter: getAiAdapterStatus(),
-      engines: [
-        { name: discoveryEngineContract.name, executionModel: discoveryEngineContract.executionModel, owns: [...discoveryEngineContract.owns] },
-        { name: analysisEngineContract.name, executionModel: analysisEngineContract.executionModel, owns: [...analysisEngineContract.owns] },
-        { name: schedulingEngineContract.name, executionModel: schedulingEngineContract.executionModel, owns: [...schedulingEngineContract.owns] },
-        { name: progressEngineContract.name, executionModel: progressEngineContract.executionModel, owns: [...progressEngineContract.owns] },
+      engines,
+      protectedJobs: [
+        { name: "discovery", enabled: env.jobs.discoveryEnabled, cliOnly: true, requiresJobKey: Boolean(env.jobs.discoveryJobToken), implemented: false },
+        { name: "analysis", enabled: env.jobs.analysisEnabled, cliOnly: true, requiresJobKey: Boolean(env.jobs.analysisJobToken), implemented: false },
       ],
-      protectedJobs: {
-        discovery: { enabled: env.jobs.discoveryEnabled, implemented: false },
-        analysis: { enabled: env.jobs.analysisEnabled, implemented: false },
-      },
     },
     publicConfig: getPublicConfig(),
   };

@@ -26,7 +26,7 @@ export default async function StatusPage() {
           description="Current phase, configuration readiness, and engine/service boundaries for this MVP."
           actions={
             <>
-              <Badge tone={status.ready ? "green" : "amber"}>{status.ready ? "Foundation ready" : "Foundation incomplete"}</Badge>
+              <Badge tone={status.ready ? "green" : "amber"}>{status.ready ? "Core engines ready" : "Foundation incomplete"}</Badge>
               <Badge tone={status.dbReady ? "green" : "amber"}>{status.dbReady ? "DB configured" : "DB not configured"}</Badge>
               <Badge tone={catalogProbe.ok ? "green" : "amber"}>{catalogProbe.ok ? "Catalog read OK" : "Catalog read failed"}</Badge>
             </>
@@ -60,17 +60,18 @@ export default async function StatusPage() {
           <Card title="Database" description="Supabase/PostgreSQL configuration and repository wiring.">
             <dl className="divide-y-2 divide-[var(--border-soft)]/30">
               <KeyValue label="Configured" value={String(database.configured)} />
-              <KeyValue label="Service role configured" value={String(database.serviceRoleConfigured)} />
-              <KeyValue label="Anon key configured" value={String(database.anonKeyConfigured)} />
+              <KeyValue label="URL configured" value={String(database.hasUrl)} />
+              <KeyValue label="Service role configured" value={String(database.hasServiceKey)} />
+              <KeyValue label="Anon key configured" value={String(database.hasAnonKey)} />
               <KeyValue label="Client implementation" value={database.implemented ? "Present" : "Missing"} />
-              <KeyValue label="Repositories implemented" value={`${database.repositories.implementedCount}/${database.repositories.total}`} />
             </dl>
           </Card>
 
           <Card title="Session, notes, AI" description="Runtime boundaries for session-scoped data and optional integrations.">
             <dl className="divide-y-2 divide-[var(--border-soft)]/30">
-              <KeyValue label="Session scoped" value={String(session.sessionScoped)} />
-              <KeyValue label="Session persistence" value={session.persistenceReady ? "Ready" : "Pending config/DB"} />
+              <KeyValue label="Anonymous session" value={String(session.anonymous)} />
+              <KeyValue label="Server issued" value={String(session.serverIssued)} />
+              <KeyValue label="Session persistence" value={session.implemented ? (database.configured ? "Ready" : "Wired; DB not configured") : "Not implemented"} />
               <KeyValue label="Notes storage enabled" value={String(notesStorage.enabled)} />
               <KeyValue label="Notes storage configured" value={String(notesStorage.configured)} />
               <KeyValue label="AI adapter enabled" value={String(aiAdapter.enabled)} />
@@ -103,10 +104,10 @@ export default async function StatusPage() {
                   <div>
                     <p className="text-sm font-extrabold text-[var(--foreground)]">{job.name}</p>
                     <p className="text-xs font-semibold text-[var(--muted)]">
-                      CLI only: {String(job.cliOnly)} · Job key required: {String(job.requiresJobKey)}
+                      Enabled: {String(job.enabled)} · CLI only: {String(job.cliOnly)} · Job key required: {String(job.requiresJobKey)}
                     </p>
                   </div>
-                  {boolBadge(job.implemented, { trueLabel: "Stub ready", falseLabel: "Missing", trueTone: "blue", falseTone: "amber" })}
+                  {boolBadge(job.implemented, { trueLabel: "Stub ready", falseLabel: "Placeholder", trueTone: "blue", falseTone: "amber" })}
                 </li>
               ))}
             </ul>

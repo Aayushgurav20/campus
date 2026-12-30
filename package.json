@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test",
+    "test": "node --test tests/*.test.js",
     "job:discovery": "node src/jobs/discovery-job.js",
     "job:analysis": "node src/jobs/analysis-job.js"
   },

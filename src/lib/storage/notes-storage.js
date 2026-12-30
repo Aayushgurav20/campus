@@ -88,7 +88,16 @@ export async function getPersonalNoteObject(input = {}) {
   }
   const client = await getSupabaseServiceClient();
   if (!client.ok) return client;
-  return fail("STORAGE_NOT_IMPLEMENTED", "Personal note retrieval is scaffolded but not yet wired to a provisioned bucket.");
+  try {
+    const bucket = getServerEnv().storage.notesBucket;
+    const { data, error } = await client.data.storage.from(bucket).download(input.storagePath);
+    if (error) {
+      return fail("NOTE_STORAGE_FAILED", error?.message || "Could not retrieve personal note object.", error);
+    }
+    return { ok: true, data: { blob: data, metadataOnly: false } };
+  } catch (err) {
+    return fail("NOTE_STORAGE_FAILED", "Personal note retrieval could not be completed in this environment.", { message: err?.message });
+  }
 }
 
 export async function deletePersonalNoteObject(input = {}) {
@@ -104,6 +113,15 @@ export async function deletePersonalNoteObject(input = {}) {
   }
   const client = await getSupabaseServiceClient();
   if (!client.ok) return client;
-  return fail("STORAGE_NOT_IMPLEMENTED", "Personal note deletion is scaffolded but not yet wired to a provisioned bucket.");
+  try {
+    const bucket = getServerEnv().storage.notesBucket;
+    const { error } = await client.data.storage.from(bucket).remove([input.storagePath]);
+    if (error) {
+      return fail("NOTE_STORAGE_FAILED", error?.message || "Could not delete personal note object.", error);
+    }
+    return { ok: true, data: { deleted: true, storagePath: input.storagePath } };
+  } catch (err) {
+    return fail("NOTE_STORAGE_FAILED", "Personal note deletion could not be completed in this environment.", { message: err?.message });
+  }
 }
 

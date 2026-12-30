@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { ensureSession } from "@/services/session-service";
 import { listPersonalNotes, uploadPersonalNote, removePersonalNote } from "@/services/notes-service";
+import { PERSONAL_NOTE_LIMITS } from "@/lib/config/constants";
+import { validatePersonalNoteFile } from "@/validation/uploads";
 
 function withSessionCookie(response, sessionResult) {
   if (sessionResult?.issued && sessionResult?.setCookie) {
@@ -52,6 +54,19 @@ export async function POST(request) {
 
   if (!file || typeof file === "string") {
     return NextResponse.json({ ok: false, error: { code: "INVALID_FILE", message: "A file is required." } }, { status: 400 });
+  }
+  if (file.size > PERSONAL_NOTE_LIMITS.MAX_BYTES) {
+    return NextResponse.json(
+      { ok: false, error: { code: "INVALID_FILE", message: `File exceeds maximum size of ${PERSONAL_NOTE_LIMITS.MAX_BYTES} bytes.` } },
+      { status: 413 }
+    );
+  }
+  const precheck = validatePersonalNoteFile({ name: file.name, size: file.size, type: file.type });
+  if (!precheck.ok) {
+    return NextResponse.json(
+      { ok: false, error: { code: "INVALID_FILE", message: "Personal note file validation failed.", errors: precheck.errors } },
+      { status: 400 }
+    );
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());

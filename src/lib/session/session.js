@@ -15,7 +15,7 @@ export function getSessionConfig() {
     cookieName: env.session.cookieName,
     ttlDays: env.session.ttlDays,
     anonymous: true,
-    implemented: false, // persistence/issuance not yet wired
+    implemented: true,
     readyForCredentials: true,
     serverIssued: true,
   };

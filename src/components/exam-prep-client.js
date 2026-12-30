@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Card, ProgressBar } from "@/components/ui";
 
 const SEMESTERS = [1, 2, 3, 4, 5, 6];
 
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 function fmtDate(d) {
@@ -69,6 +73,18 @@ function planStatusOf(plan) {
   return meta && typeof meta === "object" ? meta.plan_status || "active" : "active";
 }
 
+async function api(path, options = {}) {
+  const res = await fetch(path, { cache: "no-store", ...options });
+  const json = await res.json().catch(() => ({ ok: false, error: { message: "Invalid server response." } }));
+  if (!json.ok) {
+    const err = new Error(json.error?.message || "Request failed.");
+    err.code = json.error?.code;
+    err.status = res.status;
+    throw err;
+  }
+  return json.data;
+}
+
 export function ExamPrepClient() {
   const [programs, setPrograms] = useState([]);
   const [program, setProgram] = useState("");
@@ -88,26 +104,10 @@ export function ExamPrepClient() {
   const [taskFilter, setTaskFilter] = useState("all");
   const [dashboard, setDashboard] = useState(null);
   const [scheduleInfo, setScheduleInfo] = useState(null);
-
-  useEffect(() => {
-    setStartDate(todayStr());
-  }, []);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-
-  async function api(path, options = {}) {
-    const res = await fetch(path, { cache: "no-store", ...options });
-    const json = await res.json().catch(() => ({ ok: false, error: { message: "Invalid server response." } }));
-    if (!json.ok) {
-      const err = new Error(json.error?.message || "Request failed.");
-      err.code = json.error?.code;
-      err.status = res.status;
-      throw err;
-    }
-    return json.data;
-  }
 
   async function refreshPlans(selectId) {
     const data = await api("/api/plans");
@@ -117,7 +117,7 @@ export function ExamPrepClient() {
     return list;
   }
 
-  async function loadPlan(planId) {
+  const loadPlan = useCallback(async (planId) => {
     if (!planId) {
       setPlanDetail(null);
       setTasks([]);
@@ -135,7 +135,7 @@ export function ExamPrepClient() {
     setTasks(Array.isArray(taskData) ? taskData : []);
     setReadiness(readinessData || null);
     setDashboard(readinessData?.dashboard || null);
-  }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +145,7 @@ export function ExamPrepClient() {
         setError("");
         const [progs, existingPlans] = await Promise.all([api("/api/catalog/programs"), api("/api/plans")]);
         if (cancelled) return;
+        setStartDate((prev) => prev || todayStr());
         setPrograms(progs || []);
         const list = Array.isArray(existingPlans) ? existingPlans : [];
         setPlans(list);
@@ -185,9 +186,11 @@ export function ExamPrepClient() {
     let cancelled = false;
     (async () => {
       if (!selectedPlanId) {
-        setPlanDetail(null);
-        setTasks([]);
-        setReadiness(null);
+        if (!cancelled) {
+          setPlanDetail(null);
+          setTasks([]);
+          setReadiness(null);
+        }
         return;
       }
       try {
@@ -200,7 +203,7 @@ export function ExamPrepClient() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPlanId]);
+  }, [selectedPlanId, loadPlan]);
 
   const topicNameMap = useMemo(() => {
     const m = new Map();

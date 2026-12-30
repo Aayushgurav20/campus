@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
 
+const ALLOWED_E_NEXT_HOSTS = ["e-next.in"];
+const ALLOWED_FILE_HOSTS = [
+  "drive.google.com",
+  "drive.usercontent.google.com",
+  "docs.google.com",
+  "lh3.googleusercontent.com",
+];
+
 function isAllowedSource(src) {
   try {
     const u = new URL(String(src || ""));
@@ -7,6 +15,38 @@ function isAllowedSource(src) {
   } catch {
     return false;
   }
+}
+
+function isAllowedUpstreamUrl(src) {
+  try {
+    const u = new URL(String(src || ""));
+    if (u.protocol !== "https:") return false;
+    return (
+      ALLOWED_E_NEXT_HOSTS.some((host) => u.hostname === host || u.hostname.endsWith(`.${host}`)) ||
+      ALLOWED_FILE_HOSTS.includes(u.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function fetchAllowed(url, init = {}, maxRedirects = 5) {
+  let currentUrl = url;
+  for (let i = 0; i <= maxRedirects; i += 1) {
+    if (!isAllowedUpstreamUrl(currentUrl)) {
+      throw new Error("Upstream URL is not allowed.");
+    }
+    const res = await fetch(currentUrl, {
+      ...init,
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (![301, 302, 303, 307, 308].includes(res.status)) return res;
+    const location = res.headers.get("location");
+    if (!location) return res;
+    currentUrl = new URL(location, currentUrl).toString();
+  }
+  throw new Error("Too many upstream redirects.");
 }
 
 function safeFilename(input, fallback = "material") {
@@ -59,9 +99,8 @@ function extFromContentType(ct = "") {
 
 async function extractDirectUrlFromEnextView(viewUrl) {
   try {
-    const res = await fetch(viewUrl, {
+    const res = await fetchAllowed(viewUrl, {
       headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36" },
-      redirect: "follow",
     });
     if (!res.ok) return null;
     const html = await res.text();
@@ -71,9 +110,9 @@ async function extractDirectUrlFromEnextView(viewUrl) {
     if (ucMatch?.[1]) return `https://drive.google.com/uc?export=download&id=${ucMatch[1]}`;
     const fileMatch = html.match(/https:\/\/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
     if (fileMatch?.[1]) return `https://drive.google.com/uc?export=download&id=${fileMatch[1]}`;
-    // Generic direct file link fallback (rare)
+    // Generic direct file link fallback (rare), restricted to approved upstream hosts.
     const direct = html.match(/href=["'](https:\/\/[^"']+\.(?:pdf|zip|docx?|pptx?|xlsx?)(?:\?[^"']*)?)["']/i);
-    if (direct?.[1]) return direct[1];
+    if (direct?.[1] && isAllowedUpstreamUrl(direct[1])) return direct[1];
     return null;
   } catch {
     return null;
@@ -133,19 +172,18 @@ async function fetchUpstream(url) {
     "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
     "accept": "*/*",
   };
-  let res = await fetch(url, { headers, redirect: "follow" });
+  let res = await fetchAllowed(url, { headers });
   const ct = res.headers.get("content-type") || "";
   // Best-effort handling for Google Drive large-file confirmation page
   if (ct.includes("text/html") && /drive\.google\.com|drive\.usercontent\.google\.com/.test(url)) {
     const html = await res.text();
-    const confirmMatch = html.match(/confirm=([0-9A-Za-z_]+)&/);
+    const confirmMatch = html.match(/[?&]confirm=([0-9A-Za-z_]+)&/);
     const idMatch = url.match(/[?&]id=([a-zA-Z0-9_-]+)/) || html.match(/name="id"\s+value="([a-zA-Z0-9_-]+)"/);
     const cookie = res.headers.get("set-cookie");
     if (confirmMatch?.[1] && idMatch?.[1]) {
       const confirmUrl = `https://drive.google.com/uc?export=download&confirm=${confirmMatch[1]}&id=${idMatch[1]}`;
-      res = await fetch(confirmUrl, {
+      res = await fetchAllowed(confirmUrl, {
         headers: cookie ? { ...headers, cookie } : headers,
-        redirect: "follow",
       });
       return res;
     }
@@ -190,6 +228,7 @@ export async function GET(request) {
     const len = upstream.headers.get("content-length");
     if (len) headers.set("Content-Length", len);
     headers.set("Cache-Control", "private, max-age=0, no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
 
     return new Response(upstream.body, { status: 200, headers });
   } catch (e) {

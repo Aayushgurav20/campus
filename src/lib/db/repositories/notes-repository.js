@@ -14,14 +14,15 @@ export const notesRepository = Object.freeze({
     if (!scope.ok) return scope;
     const db = await getDbClient({ role: "service" });
     if (!db.ok) return db;
-    if (!note.storage_path || !String(note.storage_path).startsWith(`notes/${sessionId}/`)) {
+    const storagePath = note.storage_path ?? null;
+    if (storagePath !== null && (typeof storagePath !== "string" || !storagePath.startsWith(`notes/${sessionId}/`))) {
       return fail("INVALID_SCOPE", "Note storage_path must be session-scoped.");
     }
     const payload = {
       session_id: sessionId,
       subject_id: note.subject_id ?? note.subjectId ?? null,
       original_filename: note.original_filename ?? note.originalFilename,
-      storage_path: note.storage_path,
+      storage_path: storagePath,
       mime_type: note.mime_type ?? note.mimeType,
       size_bytes: note.size_bytes ?? note.sizeBytes,
       checksum: note.checksum ?? null,

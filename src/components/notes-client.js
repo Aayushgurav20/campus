@@ -241,7 +241,7 @@ export function NotesClient() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <input
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.json,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,image/png,image/jpeg,image/webp,text/plain,text/markdown,text/csv,application/json,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.json,.doc,.docx,.xls,.xlsx,.ppt,.pptx,application/pdf,image/png,image/jpeg,image/webp,text/plain,text/markdown,text/csv,application/json,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               className="block w-full text-sm font-semibold text-[var(--foreground)] file:mr-3 file:rounded-xl file:border-[3px] file:border-[var(--border)] file:bg-[var(--coin)] file:px-4 file:py-2 file:text-sm file:font-extrabold file:text-[var(--foreground)] hover:file:brightness-105 file:shadow-[2px_2px_0_var(--border)]"
             />

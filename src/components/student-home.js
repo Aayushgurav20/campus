@@ -53,20 +53,45 @@ export function StudentHome() {
     };
   }, []);
 
+  function selectProgram(code) {
+    if (code === selectedProgram) return;
+    setSelectedProgram(code);
+    setSubjects([]);
+    setSelectedSubjectId("");
+    setTopics([]);
+    setMaterials([]);
+    setPyqs([]);
+    setSubjectsError("");
+    setTopicsError("");
+  }
+
+  function selectSemester(sem) {
+    if (sem === selectedSemester) return;
+    setSelectedSemester(sem);
+    setSubjects([]);
+    setSelectedSubjectId("");
+    setTopics([]);
+    setMaterials([]);
+    setPyqs([]);
+    setSubjectsError("");
+    setTopicsError("");
+  }
+
+  function selectSubject(id) {
+    setSelectedSubjectId(id);
+    setTopics([]);
+    setMaterials([]);
+    setPyqs([]);
+    setTopicsError("");
+  }
+
   useEffect(() => {
-    if (!selectedProgram) {
-      setSubjects([]);
-      setSelectedSubjectId("");
-      setTopics([]);
-      return;
-    }
+    if (!selectedProgram) return undefined;
     let cancelled = false;
     async function loadSubjects() {
       try {
         setSubjectsLoading(true);
         setSubjectsError("");
-        setSelectedSubjectId("");
-        setTopics([]);
         const res = await fetch(
           `/api/catalog/subjects?program=${encodeURIComponent(selectedProgram)}&semester=${encodeURIComponent(String(selectedSemester))}`,
           { cache: "no-store" }
@@ -87,12 +112,7 @@ export function StudentHome() {
   }, [selectedProgram, selectedSemester]);
 
   useEffect(() => {
-    if (!selectedSubjectId) {
-      setTopics([]);
-      setMaterials([]);
-      setPyqs([]);
-      return;
-    }
+    if (!selectedSubjectId) return undefined;
     let cancelled = false;
     async function loadTopicsAndMaterials() {
       try {
@@ -191,7 +211,7 @@ export function StudentHome() {
                     <button
                       key={p.id || p.code}
                       type="button"
-                      onClick={() => setSelectedProgram(p.code)}
+                      onClick={() => selectProgram(p.code)}
                       className={`retro-btn rounded-2xl p-4 text-left ${
                         active
                           ? "bg-[var(--brand)] text-white"
@@ -217,7 +237,7 @@ export function StudentHome() {
                     <button
                       key={sem}
                       type="button"
-                      onClick={() => setSelectedSemester(sem)}
+                      onClick={() => selectSemester(sem)}
                       className={`retro-btn rounded-xl px-3.5 py-1.5 text-sm font-extrabold ${
                         active
                           ? "bg-[var(--pipe)] text-white"
@@ -264,7 +284,7 @@ export function StudentHome() {
                     <li key={s.id}>
                       <button
                         type="button"
-                        onClick={() => setSelectedSubjectId(s.id)}
+                        onClick={() => selectSubject(s.id)}
                         className={`retro-btn w-full rounded-xl px-3 py-2.5 text-left text-sm ${
                           active
                             ? "bg-[var(--accent)] text-white"
